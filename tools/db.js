@@ -1,13 +1,16 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import dns from 'node:dns';
 import { MongoClient } from 'mongodb';
 
-// Ensure reliable SRV DNS resolution across all networks/ISPs
-try {
-  dns.setServers(['8.8.8.8', '1.1.1.1']);
-} catch (e) {}
+if (process.env.MONGODB_SRV_DNS_FALLBACK === '1') {
+  try {
+    dns.setServers(['8.8.8.8', '1.1.1.1']);
+  } catch (e) {}
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -17,11 +20,45 @@ const TRACKER_PATH = path.join(ROOT, 'job_search_tracker.csv');
 const DB_NAME = process.env.MONGODB_DB || 'careerpilot';
 const COLLECTION_NAME = 'jobs';
 
+const CSV_HEADERS = [
+  'date', 'company', 'sector', 'role', 'role_type', 'channel', 'status',
+  'contact_person', 'fit_rating', 'notes', 'cv_file', 'cover_letter_file',
+  'source', 'deadline', 'posted_date', 'submitted_at', 'confirmation_evidence', 'updatedAt'
+];
+
 let cachedClient = null;
 let cachedPromise = null;
+let indexesEnsured = false;
+
+function getLocalStateDir() {
+  const dir = process.env.VERCEL
+    ? path.join(os.tmpdir(), 'careerpilot_state')
+    : path.join(ROOT, 'data');
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+  return dir;
+}
 
 export function isMongoConfigured() {
   return Boolean(process.env.MONGODB_URI && process.env.MONGODB_URI.trim().length > 0);
+}
+
+async function ensureIndexes(db) {
+  if (indexesEnsured) return;
+  indexesEnsured = true;
+  try {
+    await Promise.all([
+      db.collection('jobs').createIndex({ id: 1 }, { unique: true }),
+      db.collection('jobs').createIndex({ status: 1, posted_date: -1 }),
+      db.collection('resumes').createIndex({ resumeId: 1 }, { unique: true }),
+      db.collection('resume_versions').createIndex({ versionId: 1 }, { unique: true }),
+      db.collection('fast_track_sessions').createIndex({ sessionId: 1 }, { unique: true }),
+      db.collection('candidate_profiles').createIndex({ profileId: 1 }, { unique: true })
+    ]);
+  } catch (err) {
+    console.warn('[DB] Index initialization warning:', err.message);
+  }
 }
 
 export async function getMongoClient() {
@@ -35,8 +72,9 @@ export async function getMongoClient() {
       maxPoolSize: 10,
       serverSelectionTimeoutMS: 5000
     });
-    cachedPromise = client.connect().then(c => {
+    cachedPromise = client.connect().then(async c => {
       cachedClient = c;
+      await ensureIndexes(c.db(DB_NAME));
       return c;
     }).catch(err => {
       cachedPromise = null;
@@ -48,11 +86,62 @@ export async function getMongoClient() {
   return cachedPromise;
 }
 
-export async function getJobsCollection() {
+export async function getCollection(name = COLLECTION_NAME) {
   const client = await getMongoClient();
   if (!client) return null;
-  const db = client.db(DB_NAME);
-  return db.collection(COLLECTION_NAME);
+  return client.db(DB_NAME).collection(name);
+}
+
+export async function getJobsCollection() {
+  return getCollection(COLLECTION_NAME);
+}
+
+export function parseCsvLine(line) {
+  const cols = [];
+  let current = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (inQuotes) {
+      if (ch === '"' && line[i + 1] === '"') {
+        current += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        current += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      cols.push(current);
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  cols.push(current);
+  return cols;
+}
+
+export function escapeCsvField(val) {
+  const str = String(val ?? '').replace(/\r?\n/g, ' ');
+  if (str.includes(',') || str.includes('"')) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+export function buildJobId(jobData = {}) {
+  if (jobData.id) return String(jobData.id);
+  const comp = (jobData.company || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const role = (jobData.role || jobData.title || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const base = `${comp}_${role}`;
+  if (jobData.source && !jobData._legacyId) {
+    const hash = crypto.createHash('sha1').update(String(jobData.source).trim().toLowerCase()).digest('hex').slice(0, 6);
+    return `${base}_${hash}`;
+  }
+  return base;
 }
 
 // Helper: Parse CSV Tracker
@@ -63,20 +152,22 @@ export function parseTrackerCSV() {
   const lines = text.split(/\r?\n/);
   if (lines.length <= 1) return [];
 
-  const headers = lines[0].split(',').map(h => h.trim());
+  const headers = parseCsvLine(lines[0]).map(h => h.trim());
   const jobs = [];
 
   for (let i = 1; i < lines.length; i++) {
     const line = lines[i].trim();
     if (!line) continue;
 
-    const cols = line.split(',');
+    const cols = parseCsvLine(line);
     const job = {};
     headers.forEach((h, idx) => {
       job[h] = (cols[idx] || '').trim();
     });
 
-    job.id = `${(job.company || '').toLowerCase().replace(/[^a-z0-9]/g, '')}_${(job.role || '').toLowerCase().replace(/[^a-z0-9]/g, '')}`;
+    if (!job.id) {
+      job.id = buildJobId({ ...job, _legacyId: true });
+    }
     if (!job.posted_date) {
       job.posted_date = job.date || new Date().toISOString().slice(0, 10);
     }
@@ -88,10 +179,9 @@ export function parseTrackerCSV() {
 // Helper: Save CSV Tracker
 export function saveTrackerCSV(jobs) {
   try {
-    const headers = ['date', 'company', 'sector', 'role', 'role_type', 'channel', 'status', 'contact_person', 'fit_rating', 'notes', 'cv_file', 'cover_letter_file', 'source', 'deadline', 'posted_date'];
-    const lines = [headers.join(',')];
+    const lines = [CSV_HEADERS.join(',')];
     jobs.forEach(j => {
-      const row = headers.map(h => (j[h] || '').replace(/,/g, ' '));
+      const row = CSV_HEADERS.map(h => escapeCsvField(j[h] || ''));
       lines.push(row.join(','));
     });
     fs.writeFileSync(TRACKER_PATH, lines.join('\n') + '\n', 'utf8');
@@ -240,7 +330,7 @@ export async function addJob(jobData) {
     deadline: jobData.deadline || '',
     posted_date: jobData.posted_date || today
   };
-  newJob.id = jobData.id || `${(newJob.company || '').toLowerCase().replace(/[^a-z0-9]/g, '')}_${(newJob.role || '').toLowerCase().replace(/[^a-z0-9]/g, '')}`;
+  newJob.id = buildJobId(jobData.id ? jobData : newJob);
 
   if (isMongoConfigured()) {
     try {
@@ -345,4 +435,174 @@ export async function migrateCsvToMongo() {
     matched: res.matchedCount,
     modified: res.modifiedCount
   };
+}
+
+// ==========================================
+// FAST-TRACK SESSION PERSISTENCE
+// ==========================================
+export async function getFastTrackSession(sessionId = 'default') {
+  if (isMongoConfigured()) {
+    try {
+      const col = await getCollection('fast_track_sessions');
+      if (col) {
+        const doc = await col.findOne({ sessionId });
+        if (doc) {
+          const { _id, ...rest } = doc;
+          return rest;
+        }
+      }
+    } catch (err) {
+      console.warn('[DB] getFastTrackSession MongoDB failed:', err.message);
+    }
+  }
+  const filePath = path.join(getLocalStateDir(), `fast_track_${sessionId}.json`);
+  if (fs.existsSync(filePath)) {
+    try {
+      return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    } catch {}
+  }
+  return { sessionId, index: 0, jobId: null, source: null, updatedAt: null };
+}
+
+export async function saveFastTrackSession(sessionData = {}) {
+  const session = {
+    sessionId: sessionData.sessionId || 'default',
+    index: Number.isFinite(Number(sessionData.index)) ? Number(sessionData.index) : 0,
+    jobId: sessionData.jobId || null,
+    source: sessionData.source || null,
+    updatedAt: new Date().toISOString()
+  };
+
+  if (isMongoConfigured()) {
+    try {
+      const col = await getCollection('fast_track_sessions');
+      if (col) {
+        await col.updateOne({ sessionId: session.sessionId }, { $set: session }, { upsert: true });
+      }
+    } catch (err) {
+      console.warn('[DB] saveFastTrackSession MongoDB failed:', err.message);
+    }
+  }
+
+  try {
+    const filePath = path.join(getLocalStateDir(), `fast_track_${session.sessionId}.json`);
+    fs.writeFileSync(filePath, JSON.stringify(session, null, 2), 'utf8');
+  } catch (err) {
+    console.warn('[DB] saveFastTrackSession local write failed:', err.message);
+  }
+  return session;
+}
+
+// ==========================================
+// CANDIDATE PROFILE PERSISTENCE
+// ==========================================
+export async function getStoredProfile(profileId = 'default') {
+  if (isMongoConfigured()) {
+    try {
+      const col = await getCollection('candidate_profiles');
+      if (col) {
+        const doc = await col.findOne({ profileId });
+        if (doc) {
+          const { _id, ...rest } = doc;
+          return rest;
+        }
+      }
+    } catch (err) {
+      console.warn('[DB] getStoredProfile MongoDB failed:', err.message);
+    }
+  }
+  const filePath = path.join(getLocalStateDir(), `profile_${profileId}.json`);
+  if (fs.existsSync(filePath)) {
+    try {
+      return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    } catch {}
+  }
+  return null;
+}
+
+export async function saveStoredProfile(profileData = {}, profileId = 'default') {
+  const payload = {
+    ...profileData,
+    profileId,
+    updatedAt: new Date().toISOString()
+  };
+  if (isMongoConfigured()) {
+    try {
+      const col = await getCollection('candidate_profiles');
+      if (col) {
+        await col.updateOne({ profileId }, { $set: payload }, { upsert: true });
+      }
+    } catch (err) {
+      console.warn('[DB] saveStoredProfile MongoDB failed:', err.message);
+    }
+  }
+  try {
+    const filePath = path.join(getLocalStateDir(), `profile_${profileId}.json`);
+    fs.writeFileSync(filePath, JSON.stringify(payload, null, 2), 'utf8');
+  } catch (err) {
+    console.warn('[DB] saveStoredProfile local write failed:', err.message);
+  }
+  return payload;
+}
+
+// ==========================================
+// RESUME & VERSION METADATA PERSISTENCE
+// ==========================================
+export async function syncResumeRecordToDb(record) {
+  if (!isMongoConfigured() || !record?.resumeId) return false;
+  try {
+    const col = await getCollection('resumes');
+    if (col) {
+      await col.updateOne({ resumeId: record.resumeId }, { $set: record }, { upsert: true });
+      return true;
+    }
+  } catch (err) {
+    console.warn('[DB] syncResumeRecordToDb failed:', err.message);
+  }
+  return false;
+}
+
+export async function listResumesFromDb() {
+  if (!isMongoConfigured()) return null;
+  try {
+    const col = await getCollection('resumes');
+    if (col) {
+      const docs = await col.find({}).sort({ uploadedAt: -1 }).toArray();
+      return docs.map(({ _id, ...rest }) => rest);
+    }
+  } catch (err) {
+    console.warn('[DB] listResumesFromDb failed:', err.message);
+  }
+  return null;
+}
+
+export async function syncResumeVersionToDb(version) {
+  if (!isMongoConfigured() || !version?.versionId) return false;
+  try {
+    const col = await getCollection('resume_versions');
+    if (col) {
+      await col.updateOne({ versionId: version.versionId }, { $set: version }, { upsert: true });
+      return true;
+    }
+  } catch (err) {
+    console.warn('[DB] syncResumeVersionToDb failed:', err.message);
+  }
+  return false;
+}
+
+export async function getResumeVersionFromDb(versionId) {
+  if (!isMongoConfigured() || !versionId) return null;
+  try {
+    const col = await getCollection('resume_versions');
+    if (col) {
+      const doc = await col.findOne({ versionId });
+      if (doc) {
+        const { _id, ...rest } = doc;
+        return rest;
+      }
+    }
+  } catch (err) {
+    console.warn('[DB] getResumeVersionFromDb failed:', err.message);
+  }
+  return null;
 }

@@ -43,35 +43,47 @@ process.on('unhandledRejection', (reason) => {
 // Candidate Profile synced from CLAUDE.md
 const _syncedProfile = getCandidateProfile();
 const PROFILE = {
-  firstName: _syncedProfile.firstName || "Vijay",
-  lastName: _syncedProfile.lastName || "Kumar",
-  fullName: _syncedProfile.name || "Vijay Kumar",
-  email: _syncedProfile.email || "vijaychuhan007@gmail.com",
-  phone: _syncedProfile.phone || "+91 7696122634",
-  phoneDigits: (_syncedProfile.phone || "7696122634").replace(/\D/g, '').slice(-10),
-  countryCode: "+91",
-  linkedIn: _syncedProfile.linkedin || "https://www.linkedin.com/in/vijay-007",
-  github: _syncedProfile.github || "https://github.com/vijayqadevkraft",
-  portfolio: _syncedProfile.github || "https://github.com/vijayqadevkraft",
-  location: _syncedProfile.location || "India",
-  city: "Jalandhar",
-  state: "Punjab",
-  postalCode: "144001",
-  country: "India",
-  nationality: "Indian",
-  currentCompany: "XianInfotech LLP",
+  firstName: _syncedProfile.firstName || "",
+  lastName: _syncedProfile.lastName || "",
+  fullName: _syncedProfile.name || "",
+  email: _syncedProfile.email || "",
+  phone: _syncedProfile.phone || "",
+  phoneDigits: (_syncedProfile.phone || "").replace(/\D/g, '').slice(-10),
+  countryCode: process.env.CAREERPILOT_COUNTRY_CODE || "+91",
+  linkedIn: _syncedProfile.linkedin || "",
+  github: _syncedProfile.github || "",
+  portfolio: _syncedProfile.github || "",
+  location: _syncedProfile.location || "",
+  city: _syncedProfile.city || "",
+  state: _syncedProfile.state || "",
+  postalCode: _syncedProfile.postalCode || "",
+  country: _syncedProfile.country || "India",
+  nationality: _syncedProfile.nationality || "Indian",
+  currentCompany: _syncedProfile.currentCompany || "",
   currentTitle: _syncedProfile.title || "Senior QA Engineer",
   yearsExperience: String(_syncedProfile.experienceYears || 5),
-  noticePeriod: "15",
+  noticePeriod: String(_syncedProfile.noticePeriod || "15").replace(/\D/g, '') || "15",
   noticePeriodFull: _syncedProfile.noticePeriod || "15 days",
   workAuthorization: "Yes",
   requireSponsorship: "No",
-  gender: "Male",
-  degree: "B.Tech in Computer Science & Engineering",
-  university: "CT Group of Institutions",
-  gradYear: "2019",
-  summary: "Senior QA Automation Engineer & QA Lead with 5+ years specializing in Playwright, TypeScript/JavaScript test automation, API testing, and CI/CD pipelines."
+  gender: _syncedProfile.gender || "",
+  degree: _syncedProfile.degree || "",
+  university: _syncedProfile.university || "",
+  gradYear: _syncedProfile.gradYear || "",
+  summary: _syncedProfile.summary || ""
 };
+
+// Optional DevOps identity override via environment variables when applying with a DevOps CV
+const _isDevOpsTarget = (process.argv[3] || '').toLowerCase().includes('devops');
+if (_isDevOpsTarget) {
+  if (process.env.CAREERPILOT_DEVOPS_EMAIL) PROFILE.email = process.env.CAREERPILOT_DEVOPS_EMAIL;
+  if (process.env.CAREERPILOT_DEVOPS_LINKEDIN) PROFILE.linkedIn = process.env.CAREERPILOT_DEVOPS_LINKEDIN;
+  if (process.env.CAREERPILOT_DEVOPS_GITHUB) {
+    PROFILE.github = process.env.CAREERPILOT_DEVOPS_GITHUB;
+    PROFILE.portfolio = process.env.CAREERPILOT_DEVOPS_GITHUB;
+  }
+  PROFILE.currentTitle = "DevOps Engineer";
+}
 
 const CHROME_PATH = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
 const EDGE_PATH = "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";

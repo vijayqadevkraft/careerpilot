@@ -2,9 +2,9 @@
   "active": true,
   "intervalHours": 6,
   "status": "idle",
-  "lastRun": "2026-11-17T23:05:44.933Z",
-  "nextRun": "2026-11-23T12:45:36.581Z",
-  "runCount": 14,
+  "lastRun": "2026-12-13T16:15:16.415Z",
+  "nextRun": "2026-12-17T21:32:52.615Z",
+  "runCount": 25,
   "totalDrafted": 112,
-  "lastDraftedCount": 4
+  "lastDraftedCount": 0
 }

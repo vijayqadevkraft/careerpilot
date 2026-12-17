@@ -1,5 +1,6 @@
 import http from 'node:http';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
@@ -14,21 +15,40 @@ import {
   migrateCsvToMongo, 
   isMongoConfigured,
   parseTrackerCSV,
-  saveTrackerCSV 
+  saveTrackerCSV,
+  getFastTrackSession,
+  saveFastTrackSession,
+  getStoredProfile,
+  saveStoredProfile
 } from '../tools/db.js';
 import { 
   analyzeAtsMatch,
   analyzeAtsMatchAsync,
   getInterviewQuestions, 
+  getInterviewQuestionsAsync,
   generateOutreachMessage, 
+  generateOutreachMessageAsync,
   getAutoFillTemplates, 
   generateApplicationStrategy,
+  generateApplicationStrategyAsync,
   tailorResumeDiff,
+  tailorResumeDiffAsync,
   getFollowUpReminders,
   translateTransferableSkills,
-  chatWithCareerAgent
+  chatWithCareerAgent,
+  chatWithCareerAgentAsync,
+  answerScreeningQuestionsAsync
 } from './ai-toolkit.js';
 import { getCandidateProfile } from '../tools/profile.js';
+import { JOB_CATEGORIES, searchJobsAcrossProviders, getCachedDiscoveredJob } from '../tools/job_discovery.js';
+import {
+  saveUploadedResumeAsync,
+  listResumesAsync,
+  getResumeByIdAsync,
+  matchResumeToJob,
+  tailorResumeToJobAsync,
+  getResumeVersionByIdAsync
+} from '../tools/resume_manager.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -39,7 +59,9 @@ const CLAUDE_MD_PATH = path.join(ROOT, 'CLAUDE.md');
 
 // Active Autofill Process Tracker
 let activeAutofillChild = null;
-const AUTOFILL_STATE_PATH = path.join(ROOT, 'tools', 'autofill', 'state.json');
+const AUTOFILL_STATE_PATH = process.env.VERCEL
+  ? path.join(os.tmpdir(), 'careerpilot-autofill-state.json')
+  : path.join(ROOT, 'tools', 'autofill', 'state.json');
 
 function isAuthorizedRequest(req) {
   const configuredToken = (process.env.CAREERPILOT_API_TOKEN || '').trim();
@@ -76,20 +98,38 @@ function validateEmployerUrl(rawUrl) {
   }
 }
 
+const ALLOWED_DOC_DIRS = ['cv', 'cover_letters', 'documents', path.join('data', 'resumes')].map(d => path.resolve(ROOT, d));
+
+function resolveAllowedDocPath(fileRel) {
+  if (!fileRel || typeof fileRel !== 'string') return null;
+  const safePath = path.resolve(ROOT, fileRel);
+  const isAllowed = ALLOWED_DOC_DIRS.some(dir => safePath.startsWith(dir + path.sep));
+  return isAllowed ? safePath : null;
+}
+
 function validateResumePath(cvFile) {
   if (!cvFile) return { valid: true, fullPath: '' };
-  const resolved = path.resolve(ROOT, cvFile);
-  if (!resolved.startsWith(ROOT + path.sep)) {
+  const resolved = resolveAllowedDocPath(cvFile);
+  if (!resolved) {
     return { valid: false, error: 'Invalid resume file path.' };
   }
   return { valid: true, fullPath: resolved };
 }
 
-// Helper: Parse JSON Body
-function parseJsonBody(req) {
+// Helper: Parse JSON Body (with 8 MB cap to safely allow 5 MB base64 resume uploads)
+function parseJsonBody(req, maxBytes = 8 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
     let body = '';
-    req.on('data', chunk => body += chunk);
+    let size = 0;
+    req.on('data', chunk => {
+      size += chunk.length;
+      if (size > maxBytes) {
+        reject(new Error('Request payload too large'));
+        req.destroy();
+        return;
+      }
+      body += chunk;
+    });
     req.on('end', () => {
       try {
         resolve(body ? JSON.parse(body) : {});
@@ -115,10 +155,17 @@ export async function handleRequest(req, res) {
   const parsedUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const pathname = parsedUrl.pathname;
 
-  // CORS Headers
-  res.setHeader('Access-Control-Allow-Origin', '*');
+  // Restricted CORS Headers (allow configured origins, localhost, or same-origin)
+  const origin = req.headers.origin;
+  const allowedOrigins = (process.env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
+  const isLocalOrigin = origin && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
+  const isVercelOrigin = origin && /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(origin);
+  if (origin && (allowedOrigins.includes(origin) || isLocalOrigin || isVercelOrigin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+  }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-CareerPilot-Token');
 
   if (req.method === 'OPTIONS') {
     res.writeHead(204);
@@ -133,8 +180,15 @@ export async function handleRequest(req, res) {
     return res.end(JSON.stringify({
       status: 'ok',
       database: isMongoConfigured() ? 'mongodb' : 'csv',
+      authEnabled: Boolean((process.env.CAREERPILOT_API_TOKEN || '').trim()),
       timestamp: new Date().toISOString()
     }));
+  }
+
+  // Enforce API token authorization across all remaining /api/* routes when CAREERPILOT_API_TOKEN is configured
+  if (pathname.startsWith('/api/') && !isAuthorizedRequest(req)) {
+    res.writeHead(401, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ success: false, error: 'Unauthorized request' }));
   }
 
   // 0b. POST /api/db/sync-csv
@@ -232,13 +286,14 @@ export async function handleRequest(req, res) {
     // If a .pdf path is passed to /api/document, try to find matching .tex for source inspection
     if (fileRel.endsWith('.pdf')) {
       const texRel = fileRel.replace(/\.pdf$/, '.tex');
-      if (fs.existsSync(path.resolve(ROOT, texRel))) {
+      const texAllowed = resolveAllowedDocPath(texRel);
+      if (texAllowed && fs.existsSync(texAllowed)) {
         fileRel = texRel;
       }
     }
-    const safePath = path.resolve(ROOT, fileRel);
-    if (!safePath.startsWith(ROOT) || !fs.existsSync(safePath)) {
-      res.writeHead(404, { 'Content-Type': 'application/json' });
+    const safePath = resolveAllowedDocPath(fileRel);
+    if (!safePath || !fs.existsSync(safePath) || fs.statSync(safePath).isDirectory()) {
+      res.writeHead(403, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({ error: 'File not found or forbidden' }));
     }
     const content = fs.readFileSync(safePath, 'utf8');
@@ -257,10 +312,10 @@ export async function handleRequest(req, res) {
     if (fileRel.endsWith('.tex')) {
       fileRel = fileRel.replace(/\.tex$/, '.pdf');
     }
-    const safePath = path.resolve(ROOT, fileRel);
-    if (!safePath.startsWith(ROOT) || !fs.existsSync(safePath)) {
-      res.writeHead(404, { 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify({ error: 'PDF file not found: ' + fileRel }));
+    const safePath = resolveAllowedDocPath(fileRel);
+    if (!safePath || !fs.existsSync(safePath) || fs.statSync(safePath).isDirectory()) {
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ error: 'PDF file not found or forbidden: ' + fileRel }));
     }
     const filename = path.basename(safePath);
     const isDownload = pathname.includes('download') || parsedUrl.searchParams.get('download') === '1';
@@ -273,14 +328,177 @@ export async function handleRequest(req, res) {
     return stream.pipe(res);
   }
 
-  // 5. GET /api/profile (Synced dynamically from CLAUDE.md)
+  // 5. GET /api/profile (Synced dynamically from CLAUDE.md + stored overrides)
   if (req.method === 'GET' && pathname === '/api/profile') {
     const profile = getCandidateProfile();
+    const stored = await getStoredProfile();
+    const merged = stored ? { ...profile, ...stored } : profile;
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({
-      ...profile,
-      experience: `${profile.experienceYears} Years`
+      ...merged,
+      experience: `${merged.experienceYears || profile.experienceYears} Years`
     }));
+  }
+
+  // 5a. POST /api/profile (Persist candidate profile overrides)
+  if (req.method === 'POST' && pathname === '/api/profile') {
+    try {
+      const data = await parseJsonBody(req);
+      const saved = await saveStoredProfile(data);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ success: true, profile: saved }));
+    } catch (err) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ success: false, error: err.message }));
+    }
+  }
+
+  // 5a-2. GET & POST /api/fast-track/session (Persistent Fast-Track 50 queue state)
+  if (req.method === 'GET' && pathname === '/api/fast-track/session') {
+    try {
+      const sessionId = parsedUrl.searchParams.get('sessionId') || 'default';
+      const session = await getFastTrackSession(sessionId);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ success: true, session }));
+    } catch (err) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ success: false, error: err.message }));
+    }
+  }
+  if (req.method === 'POST' && pathname === '/api/fast-track/session') {
+    try {
+      const data = await parseJsonBody(req);
+      const session = await saveFastTrackSession(data);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ success: true, session }));
+    } catch (err) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ success: false, error: err.message }));
+    }
+  }
+
+  // 5b. GET /api/jobs/categories
+  if (req.method === 'GET' && pathname === '/api/jobs/categories') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ success: true, categories: JOB_CATEGORIES }));
+  }
+
+  // 5c. GET /api/jobs/search
+  if (req.method === 'GET' && pathname === '/api/jobs/search') {
+    try {
+      const filters = {
+        category: parsedUrl.searchParams.get('category') || 'qa',
+        q: parsedUrl.searchParams.get('q') || '',
+        location: parsedUrl.searchParams.get('location') || '',
+        country: parsedUrl.searchParams.get('country') || '',
+        workMode: parsedUrl.searchParams.get('workMode') || '',
+        seniority: parsedUrl.searchParams.get('seniority') || '',
+        days: parsedUrl.searchParams.get('days') || '',
+        limit: parsedUrl.searchParams.get('limit') || '20',
+        provider: parsedUrl.searchParams.get('provider') || 'all'
+      };
+      const result = await searchJobsAcrossProviders(filters);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ success: true, ...result }));
+    } catch (err) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ success: false, error: err.message }));
+    }
+  }
+
+  // 5d. POST /api/resumes/upload (OWASP-validated private resume library)
+  if (req.method === 'POST' && pathname === '/api/resumes/upload') {
+    try {
+      const data = await parseJsonBody(req);
+      const record = await saveUploadedResumeAsync(data);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ success: true, resume: record }));
+    } catch (err) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ success: false, error: err.message }));
+    }
+  }
+
+  // 5e. GET /api/resumes
+  if (req.method === 'GET' && pathname === '/api/resumes') {
+    const resumes = await listResumesAsync();
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ success: true, resumes }));
+  }
+
+  // 5f. GET /api/resumes/versions/:id
+  const versionMatch = pathname.match(/^\/api\/resumes\/versions\/([^/]+)$/);
+  if (req.method === 'GET' && versionMatch) {
+    const version = await getResumeVersionByIdAsync(versionMatch[1]);
+    if (!version) {
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ success: false, error: 'Resume version not found' }));
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ success: true, version }));
+  }
+
+  // 5g. POST /api/resumes/:id/match/:jobId & POST /api/resumes/:id/tailor/:jobId
+  const resumeActionMatch = pathname.match(/^\/api\/resumes\/([^/]+)\/(match|tailor)\/([^/]+)$/);
+  if (req.method === 'POST' && resumeActionMatch) {
+    try {
+      const [, resumeId, action, jobId] = resumeActionMatch;
+      const resume = await getResumeByIdAsync(resumeId);
+      if (!resume) {
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify({ success: false, error: 'Reference resume not found' }));
+      }
+      const data = await parseJsonBody(req);
+      const job = data.job || getCachedDiscoveredJob(jobId) || await getJobById(jobId);
+      if (!job) {
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify({ success: false, error: 'Job not found' }));
+      }
+      if (action === 'match') {
+        const match = matchResumeToJob(resume, job);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify({ success: true, match }));
+      }
+      const version = await tailorResumeToJobAsync(resume, job, data.customSummary || '');
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ success: true, version }));
+    } catch (err) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ success: false, error: err.message }));
+    }
+  }
+
+  // 5h. POST /api/applications (Save discovered job + tailored resume version to tracker)
+  if (req.method === 'POST' && pathname === '/api/applications') {
+    if (!isAuthorizedRequest(req)) {
+      res.writeHead(401, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ success: false, error: 'Unauthorized request' }));
+    }
+    try {
+      const data = await parseJsonBody(req);
+      const jobPayload = data.job || getCachedDiscoveredJob(data.jobId);
+      if (!jobPayload || !jobPayload.company || !(jobPayload.title || jobPayload.role)) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify({ success: false, error: 'Valid job details required' }));
+      }
+      const saved = await addJob({
+        company: jobPayload.company,
+        role: jobPayload.title || jobPayload.role,
+        role_type: jobPayload.workMode || jobPayload.location || 'Remote',
+        channel: jobPayload.provider || 'Job Discovery Studio',
+        status: data.status || 'drafted',
+        fit_rating: String(data.matchScore || 85),
+        notes: (jobPayload.description || jobPayload.notes || '').slice(0, 300),
+        cv_file: data.resumeVersionId ? `version:${data.resumeVersionId}` : (data.cv_file || ''),
+        source: jobPayload.applyUrl || jobPayload.source || '',
+        posted_date: (jobPayload.postedDate || '').slice(0, 10)
+      });
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ success: true, job: saved }));
+    } catch (err) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ success: false, error: err.message }));
+    }
   }
 
   // 6. POST /api/generate-application (Job-specific tailored CV & Cover Letter)
@@ -407,7 +625,7 @@ export async function handleRequest(req, res) {
 
       const scriptPath = path.join(ROOT, 'tools', 'autofill', 'autofill.js');
       const cvFullPath = cvCheck.fullPath;
-      const spawnLogPath = path.join(ROOT, 'tools', 'autofill', 'spawn.log');
+      const spawnLogPath = path.join(os.tmpdir(), 'careerpilot-autofill-spawn.log');
       let out = 'ignore';
       try {
         out = fs.openSync(spawnLogPath, 'a');
@@ -626,15 +844,17 @@ export async function handleRequest(req, res) {
       let category = parsedUrl.searchParams.get('category') || 'all';
       let company = parsedUrl.searchParams.get('company') || '';
       let role = parsedUrl.searchParams.get('role') || '';
+      let jobDescription = parsedUrl.searchParams.get('jobDescription') || '';
 
       if (req.method === 'POST') {
         const data = await parseJsonBody(req);
         if (data.category) category = data.category;
         if (data.company) company = data.company;
         if (data.role) role = data.role;
+        if (data.jobDescription) jobDescription = data.jobDescription;
       }
 
-      const questions = getInterviewQuestions(category, company, role);
+      const questions = await getInterviewQuestionsAsync({ category, company, role, jobDescription });
       res.writeHead(200, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({ success: true, questions }));
     } catch (err) {
@@ -647,7 +867,7 @@ export async function handleRequest(req, res) {
   if (req.method === 'POST' && pathname === '/api/ai/outreach') {
     try {
       const data = await parseJsonBody(req);
-      const message = generateOutreachMessage(data);
+      const message = await generateOutreachMessageAsync(data);
       res.writeHead(200, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({ success: true, ...message }));
     } catch (err) {
@@ -672,7 +892,7 @@ export async function handleRequest(req, res) {
   if (req.method === 'POST' && pathname === '/api/ai/strategy') {
     try {
       const data = await parseJsonBody(req);
-      const strategy = generateApplicationStrategy(data);
+      const strategy = await generateApplicationStrategyAsync(data);
       res.writeHead(200, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({ success: true, ...strategy }));
     } catch (err) {
@@ -697,7 +917,7 @@ export async function handleRequest(req, res) {
   if (req.method === 'POST' && pathname === '/api/ai/agent/tailor-diff') {
     try {
       const data = await parseJsonBody(req);
-      const result = tailorResumeDiff(data);
+      const result = await tailorResumeDiffAsync(data);
       res.writeHead(200, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({ success: true, ...result }));
     } catch (err) {
@@ -736,7 +956,26 @@ export async function handleRequest(req, res) {
   if (req.method === 'POST' && pathname === '/api/ai/agent/chat') {
     try {
       const data = await parseJsonBody(req);
-      const result = chatWithCareerAgent(data);
+      const jobs = await getAllJobs();
+      const result = await chatWithCareerAgentAsync({ ...data, totalJobs: jobs.length });
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ success: true, ...result }));
+    } catch (err) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ success: false, error: err.message }));
+    }
+  }
+
+  // 22. POST /api/ai/screening-answers
+  if (req.method === 'POST' && pathname === '/api/ai/screening-answers') {
+    try {
+      const data = await parseJsonBody(req);
+      const resume = data.resumeId ? await getResumeByIdAsync(data.resumeId) : null;
+      const result = await answerScreeningQuestionsAsync({
+        questions: data.questions || [],
+        job: data.job || {},
+        resume
+      });
       res.writeHead(200, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({ success: true, ...result }));
     } catch (err) {

@@ -261,10 +261,10 @@
 
     .filter-tabs {
       display: flex;
+      flex-wrap: wrap;
       gap: 6px;
-      overflow-x: auto;
       padding-bottom: 4px;
-      scrollbar-width: none;
+      padding-right: 12px;
     }
     .filter-tabs::-webkit-scrollbar { display: none; }
 
@@ -603,19 +603,19 @@
     <!-- KPI Metric Strip (4 Tiles) -->
     <div class="kpi-strip">
       <div class="kpi-tile">
-        <span class="kpi-num" id="kpi-total">106</span>
+        <span class="kpi-num" id="kpi-total">—</span>
         <span class="kpi-label">Tracked</span>
       </div>
       <div class="kpi-tile">
-        <span class="kpi-num" id="kpi-ready" style="color:var(--green);">72</span>
+        <span class="kpi-num" id="kpi-ready" style="color:var(--green);">—</span>
         <span class="kpi-label">Ready</span>
       </div>
       <div class="kpi-tile">
-        <span class="kpi-num" id="kpi-top" style="color:var(--primary);">96%</span>
+        <span class="kpi-num" id="kpi-top" style="color:var(--primary);">—</span>
         <span class="kpi-label">Top Fit</span>
       </div>
       <div class="kpi-tile">
-        <span class="kpi-num" id="kpi-interviews" style="color:var(--purple);">12</span>
+        <span class="kpi-num" id="kpi-interviews" style="color:var(--purple);">—</span>
         <span class="kpi-label">Interviews</span>
       </div>
     </div>
@@ -841,13 +841,15 @@
 
     function renderMiniKPIs() {
       const total = miniJobs.length;
-      const ready = miniJobs.filter(j => j.status === 'drafted').length;
+      const ready = miniJobs.filter(j => (j.status || '').toLowerCase() === 'drafted').length;
+      const interviews = miniJobs.filter(j => (j.status || '').toLowerCase() === 'interview').length;
       document.getElementById('kpi-total').innerText = total;
       document.getElementById('count-all').innerText = total;
       document.getElementById('kpi-ready').innerText = ready;
+      document.getElementById('kpi-interviews').innerText = interviews;
 
       const maxFit = Math.max(...miniJobs.map(j => parseInt(j.fit_rating || '0') || 0), 0);
-      document.getElementById('kpi-top').innerText = `${maxFit || 96}%`;
+      document.getElementById('kpi-top').innerText = `${maxFit || 0}%`;
     }
 
     function renderFeed() {

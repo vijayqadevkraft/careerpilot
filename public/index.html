@@ -27,6 +27,15 @@
         <button class="nav-btn active" data-tab="dashboard">
           <span class="icon">🏠</span> Dashboard
         </button>
+        <button class="nav-btn" data-tab="qa-jobs" id="nav-btn-qa-jobs">
+          <span class="icon">🧪</span> Quality Assurance Jobs
+        </button>
+        <button class="nav-btn" data-tab="devops-jobs" id="nav-btn-devops-jobs">
+          <span class="icon">⚙️</span> DevOps Jobs
+        </button>
+        <button class="nav-btn" data-tab="studio" id="nav-btn-studio">
+          <span class="icon">🚀</span> Discovery &amp; Resume Studio
+        </button>
         <button class="nav-btn" data-tab="search">
           <span class="icon">🔍</span> Job Search
         </button>
@@ -36,10 +45,10 @@
         <button class="nav-btn" data-tab="compare" id="nav-btn-compare" style="white-space:nowrap;">
           <span class="icon">⚖️</span> Compare (<span id="compare-badge">0</span>)
         </button>
-        <button class="nav-btn" data-tab="ai-agent" id="nav-btn-ai-agent" style="background: linear-gradient(90deg, rgba(236, 72, 153, 0.15), rgba(139, 92, 246, 0.15)); border: 1px solid rgba(236, 72, 153, 0.35);">
+        <button class="nav-btn" data-tab="ai-agent" id="nav-btn-ai-agent">
           <span class="icon">🤖</span> AI Career Agent <span style="font-size:9.5px; background:linear-gradient(135deg, #ec4899, #8b5cf6); color:#fff; font-weight:800; padding:1px 6px; border-radius:10px; margin-left:auto;">COPILOT</span>
         </button>
-        <button class="nav-btn" data-tab="ai-toolkit" id="nav-btn-ai-toolkit" style="background: linear-gradient(90deg, rgba(56, 189, 248, 0.15), rgba(139, 92, 246, 0.15)); border: 1px solid rgba(56, 189, 248, 0.35);">
+        <button class="nav-btn" data-tab="ai-toolkit" id="nav-btn-ai-toolkit">
           <span class="icon">✨</span> AI Career Toolkit <span style="font-size:9.5px; background:var(--primary); color:#0b0f19; font-weight:800; padding:1px 6px; border-radius:10px; margin-left:auto;">AI</span>
         </button>
         <button class="nav-btn" data-tab="interviews">
@@ -110,10 +119,29 @@
           <a href="/mini" target="_blank" class="btn btn-outline" style="text-decoration:none; border-radius:999px; padding:8px 14px; font-size:12.5px; font-weight:700; display:inline-flex; align-items:center; gap:5px; border-color: rgba(56, 189, 248, 0.4); color: var(--primary);" title="Open Mini Companion Web App">
             <span>📱</span> Mini App ↗
           </a>
-          <button class="btn-notif" title="Notifications">
-            🔔
-            <span class="notif-badge">3</span>
-          </button>
+          <div style="position: relative; display: inline-block;">
+            <button class="btn-notif" id="btn-notif" title="Notifications">
+              🔔
+              <span class="notif-badge" id="notif-badge">3</span>
+            </button>
+            <div id="notif-popover" style="display:none; position:absolute; top:44px; right:0; width:320px; background:#fff; border:1px solid var(--border-light); border-radius:12px; box-shadow:0 12px 30px rgba(15,23,42,0.16); z-index:10020; padding:14px; text-align:left;">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; border-bottom:1px solid var(--border-card); padding-bottom:8px;">
+                <strong style="font-size:13px; color:#0f172a;">Notifications</strong>
+                <button id="btn-notif-mark-read" style="background:none; border:none; color:var(--primary); font-size:11.5px; font-weight:700; cursor:pointer;">Mark all read</button>
+              </div>
+              <div id="notif-list" style="display:flex; flex-direction:column; gap:8px; font-size:12px; color:#334155;">
+                <div style="padding:8px; background:#f8fafc; border-radius:8px; border-left:3px solid #3b82f6;">
+                  <strong>Pipeline Ready:</strong> High-match QA &amp; SDET roles are queued in Fast-Track Apply.
+                </div>
+                <div style="padding:8px; background:#f8fafc; border-radius:8px; border-left:3px solid #8b5cf6;">
+                  <strong>ATS Optimizer:</strong> Run keyword analysis on new job descriptions in AI Career Toolkit.
+                </div>
+                <div style="padding:8px; background:#f8fafc; border-radius:8px; border-left:3px solid #10b981;">
+                  <strong>Profile Synced:</strong> Candidate profile loaded from <code>CLAUDE.md</code>.
+                </div>
+              </div>
+            </div>
+          </div>
           <button class="btn-new-search" id="btn-topbar-new-search">
             <span>+</span> New Job Search
           </button>
@@ -152,7 +180,7 @@
               <div>
                 <span class="kpi-title-label">Total Jobs Found</span>
                 <div class="kpi-value-row">
-                  <h3 id="kpi-total-found">0</h3>
+                  <h3 id="kpi-total-found" class="kpi-skeleton">—</h3>
                   <span class="kpi-pct-pill">Today</span>
                 </div>
               </div>
@@ -169,7 +197,7 @@
               <div>
                 <span class="kpi-title-label">Shortlisted</span>
                 <div class="kpi-value-row">
-                  <h3 id="kpi-shortlisted">0</h3>
+                  <h3 id="kpi-shortlisted" class="kpi-skeleton">—</h3>
                   <span class="kpi-pct-pill">90%+ Fit</span>
                 </div>
               </div>
@@ -186,7 +214,7 @@
               <div>
                 <span class="kpi-title-label">Applied</span>
                 <div class="kpi-value-row">
-                  <h3 id="kpi-applied">0</h3>
+                  <h3 id="kpi-applied" class="kpi-skeleton">—</h3>
                   <span class="kpi-pct-pill">Active</span>
                 </div>
               </div>
@@ -203,7 +231,7 @@
               <div>
                 <span class="kpi-title-label">Interviews</span>
                 <div class="kpi-value-row">
-                  <h3 id="kpi-interviews">0</h3>
+                  <h3 id="kpi-interviews" class="kpi-skeleton">—</h3>
                   <span class="kpi-pct-pill">Scheduled</span>
                 </div>
               </div>
@@ -220,7 +248,7 @@
               <div>
                 <span class="kpi-title-label">Offers</span>
                 <div class="kpi-value-row">
-                  <h3 id="kpi-offers">0</h3>
+                  <h3 id="kpi-offers" class="kpi-skeleton">—</h3>
                   <span class="kpi-pct-pill">Goal</span>
                 </div>
               </div>
@@ -238,10 +266,10 @@
             <div class="panel-header">
               <h3><span>📊</span> Job Search Analytics</h3>
               <div class="time-filter-pills">
-                <button class="time-pill active">7D</button>
-                <button class="time-pill">30D</button>
-                <button class="time-pill">90D</button>
-                <button class="time-pill">1Y</button>
+                <button class="time-pill active" data-range="7d">7D</button>
+                <button class="time-pill" data-range="30d">30D</button>
+                <button class="time-pill" data-range="90d">90D</button>
+                <button class="time-pill" data-range="1y">1Y</button>
               </div>
             </div>
 
@@ -463,7 +491,7 @@
               </div>
               <div class="qa-buttons-list">
                 <button class="qa-btn" id="qa-btn-fast-track" style="background: linear-gradient(135deg, rgba(124, 58, 237, 0.35), rgba(79, 70, 229, 0.45)); border: 1px solid rgba(167, 139, 250, 0.6); color:#fff; font-weight:800;">
-                  <span>⚡</span> Fast-Track Apply (50 Ready Jobs)
+                  <span>⚡</span> Fast-Track Apply (<span id="qa-ready-count">0</span> Ready Jobs)
                 </button>
                 <button class="qa-btn" id="qa-btn-ai-toolkit" style="background: linear-gradient(135deg, rgba(56, 189, 248, 0.2), rgba(99, 102, 241, 0.25)); border: 1px solid rgba(56, 189, 248, 0.45);">
                   <span>✨</span> AI Career Toolkit (ATS &amp; Coach)
@@ -497,12 +525,29 @@
       <div id="tab-applications" class="tab-pane dashboard-canvas">
         <div class="panel-card">
           <div class="panel-header">
-            <h3><span>📑</span> All Tracked Applications &amp; Opportunities (<span id="total-badge">0</span>)</h3>
+            <h3 id="applications-section-title"><span>📑</span> All Tracked Applications &amp; Opportunities (<span id="total-badge">0</span>)</h3>
             <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
               <button class="btn btn-primary btn-sm" id="btn-fast-track-table" style="background:linear-gradient(135deg, #7c3aed, #4f46e5); font-weight:800; box-shadow:0 2px 6px rgba(124,58,237,0.3); border:none;">⚡ Fast-Track Apply (50)</button>
               <button class="btn btn-primary btn-sm" id="btn-autopilot-table">⚡ Run Autopilot</button>
               <button class="btn btn-outline btn-sm" id="btn-refresh-table">🔄 Refresh</button>
             </div>
+          </div>
+
+          <!-- Role Track Filter Bar (Quality Assurance vs DevOps) -->
+          <div class="track-filter-bar" style="display:flex; gap:8px; padding:10px 18px; border-bottom:1px solid var(--border-light); background:#ffffff; flex-wrap:wrap; align-items:center;">
+            <span style="font-size:12px; font-weight:700; color:var(--text-muted); margin-right:4px;">Track:</span>
+            <button class="track-filter-pill active" data-track="all" style="padding:5px 12px; border-radius:20px; font-size:12px; font-weight:700; border:1px solid var(--border-light); background:#eff6ff; color:#1d4ed8; cursor:pointer;">
+              🌐 All Roles (<span id="track-count-all">0</span>)
+            </button>
+            <button class="track-filter-pill" data-track="qa" style="padding:5px 12px; border-radius:20px; font-size:12px; font-weight:700; border:1px solid var(--border-light); background:#fff; color:#0f766e; cursor:pointer;">
+              🧪 Quality Assurance Jobs (<span id="track-count-qa">0</span>)
+            </button>
+            <button class="track-filter-pill" data-track="devops" style="padding:5px 12px; border-radius:20px; font-size:12px; font-weight:700; border:1px solid var(--border-light); background:#fff; color:#7c3aed; cursor:pointer;">
+              ⚙️ DevOps Jobs (<span id="track-count-devops">0</span>)
+            </button>
+            <button class="track-filter-pill" data-track="punjab" style="padding:5px 12px; border-radius:20px; font-size:12px; font-weight:700; border:1px solid var(--border-light); background:#fff; color:#b45309; cursor:pointer;">
+              📍 Mohali / Punjab Startups (<span id="track-count-punjab">0</span>)
+            </button>
           </div>
 
           <!-- Application Status Filter Tabs -->
@@ -552,13 +597,98 @@
         </div>
       </div>
 
+      <!-- TAB: JOB DISCOVERY & RESUME STUDIO -->
+      <div id="tab-studio" class="tab-pane dashboard-canvas">
+        <div class="panel-card" style="margin-bottom:16px;">
+          <div class="panel-header">
+            <h3><span>🚀</span> Multi-Category Job Discovery &amp; Resume Studio</h3>
+            <span style="font-size:12px; color:var(--text-muted);">Search live QA, DevOps, Cloud &amp; SWE roles • Match against uploaded resumes • Tailor &amp; approve</span>
+          </div>
+          <div style="padding:16px; display:grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap:10px; align-items:end;">
+            <div>
+              <label style="font-size:11px; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">Category</label>
+              <select id="studio-category" style="width:100%; padding:8px 10px; border-radius:8px; border:1px solid var(--border-light);">
+                <option value="qa">QA / SDET</option>
+                <option value="devops">DevOps Engineer</option>
+                <option value="cloud">Cloud Engineer</option>
+                <option value="backend">Backend Developer</option>
+                <option value="frontend">Frontend Developer</option>
+                <option value="fullstack">Software / Fullstack</option>
+                <option value="data">Data Engineer</option>
+              </select>
+            </div>
+            <div>
+              <label style="font-size:11px; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">Keywords</label>
+              <input id="studio-query" type="text" placeholder="e.g. Playwright, Kubernetes, Docker" style="width:100%; padding:8px 10px; border-radius:8px; border:1px solid var(--border-light);" />
+            </div>
+            <div>
+              <label style="font-size:11px; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">Location / Country</label>
+              <input id="studio-location" type="text" placeholder="e.g. India, Mohali, Remote" style="width:100%; padding:8px 10px; border-radius:8px; border:1px solid var(--border-light);" />
+            </div>
+            <div>
+              <label style="font-size:11px; font-weight:700; color:var(--text-muted); display:block; margin-bottom:4px;">Work Mode</label>
+              <select id="studio-workmode" style="width:100%; padding:8px 10px; border-radius:8px; border:1px solid var(--border-light);">
+                <option value="">Any Mode</option>
+                <option value="remote">Remote</option>
+                <option value="hybrid">Hybrid</option>
+                <option value="onsite">Onsite</option>
+              </select>
+            </div>
+            <div>
+              <button class="btn btn-primary" id="btn-studio-search" type="button" style="width:100%; padding:9px 14px; font-weight:800;">🔍 Search Live Jobs</button>
+            </div>
+          </div>
+          <div id="studio-results" style="padding:0 16px 16px; display:grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap:12px;">
+            <div style="color:var(--text-muted); font-size:12.5px;">Select a category and click <strong>Search Live Jobs</strong> to discover active vacancies.</div>
+          </div>
+        </div>
+
+        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap:16px;">
+          <!-- Reference Resume Library -->
+          <div class="panel-card">
+            <div class="panel-header">
+              <h3><span>📄</span> Reference Resume Library (Private)</h3>
+            </div>
+            <div style="padding:16px;">
+              <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px; align-items:center;">
+                <input type="file" id="studio-resume-file" accept=".pdf,.docx,.txt,.md" style="flex:1; font-size:12px;" />
+                <select id="studio-resume-track" style="padding:6px 10px; border-radius:8px; border:1px solid var(--border-light); font-size:12px;">
+                  <option value="qa">QA / SDET Resume</option>
+                  <option value="devops">DevOps Resume</option>
+                  <option value="general">General SWE</option>
+                </select>
+                <button class="btn btn-primary btn-sm" id="btn-studio-upload" type="button">⬆️ Upload</button>
+              </div>
+              <div id="studio-resume-list" style="display:flex; flex-direction:column; gap:8px; font-size:12.5px;"></div>
+            </div>
+          </div>
+
+          <!-- Evidence-Based Match & Tailor -->
+          <div class="panel-card">
+            <div class="panel-header">
+              <h3><span>✨</span> Match, Tailor &amp; Approve</h3>
+            </div>
+            <div style="padding:16px;" id="studio-tailor-box">
+              <div id="studio-match-summary" style="font-size:12.5px; color:var(--text-muted); margin-bottom:10px;">
+                Select a discovered job and a reference resume to analyze skill fit and generate a tailored version.
+              </div>
+              <textarea id="studio-tailored-summary" rows="4" placeholder="Tailored resume summary will appear here for your review &amp; editing..." style="width:100%; padding:10px; border-radius:8px; border:1px solid var(--border-light); font-size:12.5px; margin-bottom:10px;"></textarea>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button class="btn btn-outline btn-sm" id="btn-studio-tailor" type="button">✨ Analyze &amp; Tailor Resume</button>
+                <button class="btn btn-primary btn-sm" id="btn-studio-save-app" type="button" style="background:#10b981; border:none;">✅ Approve &amp; Save to Tracker</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <!-- TAB 3: POLICYBAZAAR JOB COMPARISON -->
       <div id="tab-compare" class="tab-pane dashboard-canvas">
         <div class="compare-header-bar">
           <div>
             <div style="display:flex; align-items:center; gap:10px;">
               <span style="font-size:24px;">⚖️</span>
-              <h2 style="font-size:18px; font-weight:800; color:#0f172a;">PolicyBazaar-Style Job Comparison Matrix</h2>
+              <h2 style="font-size:18px; font-weight:800; color:#0f172a;">Side-by-Side Job Comparison Matrix</h2>
               <span style="background: var(--primary-light); color: var(--primary); font-size: 11px; font-weight:700; padding:3px 10px; border-radius:12px; border:1px solid #bfdbfe;">
                 Side-by-Side Multi-Market Benchmarking
               </span>
@@ -609,7 +739,7 @@
             <button class="btn btn-primary" id="btn-agent-quick-chat" style="background:linear-gradient(135deg, #ec4899, #8b5cf6); border:none; font-weight:700; font-size:12px; color:#fff;">
               💬 Open Chat Console
             </button>
-            <a href="/api/pdf?file=cv/Vijay_Kumar_Senior_QA_CV.pdf&download=1" class="btn btn-outline" download style="color:#fff; border-color:rgba(255,255,255,0.3); text-decoration:none; font-size:12px;">📄 Master CV (PDF)</a>
+            <a href="/api/pdf?file=cv/Vijay_Kumar_Senior_QA_CV.pdf&download=1" class="btn btn-outline" download style="color:#fff; background:rgba(255,255,255,0.14); border-color:rgba(255,255,255,0.38); text-decoration:none; font-size:12px;">📄 Master CV (PDF)</a>
           </div>
         </div>
 
@@ -826,8 +956,8 @@
             </p>
           </div>
           <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-            <a href="/api/pdf?file=cv/Vijay_Kumar_Senior_QA_CV.pdf&download=1" class="btn btn-outline" download style="color:#fff; border-color:rgba(255,255,255,0.3); text-decoration:none; font-size:12px;">📄 Master CV (PDF)</a>
-            <a href="/api/pdf?file=cover_letters/Vijay_Kumar_Cover_Letter.pdf&download=1" class="btn btn-outline" download style="color:#fff; border-color:rgba(255,255,255,0.3); text-decoration:none; font-size:12px;">✉️ Master Cover Letter (PDF)</a>
+            <a href="/api/pdf?file=cv/Vijay_Kumar_Senior_QA_CV.pdf&download=1" class="btn btn-outline" download style="color:#fff; background:rgba(255,255,255,0.14); border-color:rgba(255,255,255,0.38); text-decoration:none; font-size:12px;">📄 Master CV (PDF)</a>
+            <a href="/api/pdf?file=cover_letters/Vijay_Kumar_Cover_Letter.pdf&download=1" class="btn btn-outline" download style="color:#fff; background:rgba(255,255,255,0.14); border-color:rgba(255,255,255,0.38); text-decoration:none; font-size:12px;">✉️ Master Cover Letter (PDF)</a>
           </div>
         </div>
 
@@ -1364,23 +1494,26 @@
 
             <!-- Section 2: Candidate Specifications -->
             <div style="background: #f8fafc; border: 1px solid var(--border-light); border-radius: 10px; padding: 18px;">
-              <h4 style="font-size: 15px; font-weight: 800; color: #0f172a; margin: 0 0 12px;">👤 Candidate Profile &amp; Preferences</h4>
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:8px;">
+                <h4 style="font-size: 15px; font-weight: 800; color: #0f172a; margin: 0;">👤 Candidate Profile &amp; Preferences</h4>
+                <button type="button" class="btn btn-primary btn-sm" id="btn-save-settings-profile" style="font-weight:700;">💾 Save Changes</button>
+              </div>
               <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px;">
                 <div>
                   <label style="display: block; font-size: 12px; font-weight: 700; color: var(--text-muted); margin-bottom: 4px;">CANDIDATE NAME</label>
-                  <input type="text" readonly value="Vijay Kumar" style="width: 100%; padding: 8px 12px; font-size: 13px; background: #fff; border: 1px solid var(--border-light); border-radius: 6px; font-weight: 700;">
+                  <input type="text" id="settings-name" value="" placeholder="Synced from CLAUDE.md" style="width: 100%; padding: 8px 12px; font-size: 13px; background: #fff; border: 1px solid var(--border-light); border-radius: 6px; font-weight: 700;">
                 </div>
                 <div>
                   <label style="display: block; font-size: 12px; font-weight: 700; color: var(--text-muted); margin-bottom: 4px;">PRIMARY CONTACT EMAIL</label>
-                  <input type="text" readonly value="vijaychuhan007@gmail.com" style="width: 100%; padding: 8px 12px; font-size: 13px; background: #fff; border: 1px solid var(--border-light); border-radius: 6px; font-weight: 700;">
+                  <input type="email" id="settings-email" value="" placeholder="Synced from CLAUDE.md" style="width: 100%; padding: 8px 12px; font-size: 13px; background: #fff; border: 1px solid var(--border-light); border-radius: 6px; font-weight: 700;">
                 </div>
                 <div>
                   <label style="display: block; font-size: 12px; font-weight: 700; color: var(--text-muted); margin-bottom: 4px;">DIRECT PHONE</label>
-                  <input type="text" readonly value="+91 7696122634" style="width: 100%; padding: 8px 12px; font-size: 13px; background: #fff; border: 1px solid var(--border-light); border-radius: 6px; font-weight: 700;">
+                  <input type="text" id="settings-phone" value="" placeholder="Synced from CLAUDE.md" style="width: 100%; padding: 8px 12px; font-size: 13px; background: #fff; border: 1px solid var(--border-light); border-radius: 6px; font-weight: 700;">
                 </div>
                 <div>
                   <label style="display: block; font-size: 12px; font-weight: 700; color: var(--text-muted); margin-bottom: 4px;">NOTICE PERIOD</label>
-                  <input type="text" readonly value="15 Days (Immediate Joining)" style="width: 100%; padding: 8px 12px; font-size: 13px; background: #fff; border: 1px solid var(--border-light); border-radius: 6px; font-weight: 700;">
+                  <input type="text" id="settings-notice" value="15 Days (Immediate Joining)" style="width: 100%; padding: 8px 12px; font-size: 13px; background: #fff; border: 1px solid var(--border-light); border-radius: 6px; font-weight: 700;">
                 </div>
               </div>
             </div>
@@ -1390,11 +1523,103 @@
               <h4 style="font-size: 15px; font-weight: 800; color: #0f172a; margin: 0 0 12px;">💾 Storage &amp; Application Engine</h4>
               <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; font-size: 12.5px; color: #475569;">
                 <div>
-                  <div>📁 <strong>CSV Tracker:</strong> <code>job_search_tracker.csv</code> (110 active positions)</div>
+                  <div>📁 <strong>CSV Tracker:</strong> <code>job_search_tracker.csv</code> (<span id="settings-active-count">0</span> active positions)</div>
                   <div style="margin-top: 4px;">📄 <strong>PDF Engine:</strong> Chrome Headless Local PDF Compiler</div>
                 </div>
                 <button class="btn btn-outline btn-sm" id="btn-settings-refresh-all" style="font-weight: 700;">🔄 Refresh Pipeline Data</button>
               </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- DEDICATED TAB: JOB SEARCH & PORTAL SCRAPER (BUG-001) -->
+      <div id="tab-search" class="tab-pane">
+        <div class="panel-card" style="padding:22px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:16px;">
+            <div>
+              <h2 style="font-size:18px; font-weight:800; color:#0f172a; margin:0;">🔍 Job Search &amp; Live Portal Discovery</h2>
+              <p style="font-size:12.5px; color:var(--text-muted); margin:4px 0 0;">Search tracked opportunities or scan official company career portals for new QA, SDET, and DevOps roles.</p>
+            </div>
+            <button class="btn btn-primary" id="btn-search-tab-scrape" style="font-weight:700;">🔄 Scan &amp; Scrape Portals Now</button>
+          </div>
+          <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:16px;">
+            <input type="text" id="dedicated-search-input" placeholder="Search by company, role, skill (Playwright, SDET, DevOps)..." style="flex:1; min-width:240px; padding:10px 14px; border:1px solid var(--border-light); border-radius:8px; font-size:13px;">
+            <select id="dedicated-search-track" style="padding:10px 14px; border:1px solid var(--border-light); border-radius:8px; font-size:13px; background:#fff;">
+              <option value="all">All Tracks</option>
+              <option value="qa">QA &amp; Automation</option>
+              <option value="devops">DevOps &amp; Cloud</option>
+            </select>
+          </div>
+          <div id="dedicated-search-results" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:12px;"></div>
+        </div>
+      </div>
+
+      <!-- DEDICATED TAB: ANALYTICS (BUG-001) -->
+      <div id="tab-analytics" class="tab-pane">
+        <div class="panel-card" style="padding:22px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:18px;">
+            <div>
+              <h2 style="font-size:18px; font-weight:800; color:#0f172a; margin:0;">📊 Pipeline Analytics &amp; Conversion Insights</h2>
+              <p style="font-size:12.5px; color:var(--text-muted); margin:4px 0 0;">Live metrics computed directly from your tracked job pipeline.</p>
+            </div>
+            <button class="btn btn-outline btn-sm" id="btn-analytics-refresh" style="font-weight:700;">🔄 Refresh Metrics</button>
+          </div>
+          <div id="dedicated-analytics-grid" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:14px; margin-bottom:20px;"></div>
+          <div id="dedicated-analytics-breakdown" style="background:#f8fafc; border:1px solid var(--border-light); border-radius:10px; padding:16px;"></div>
+        </div>
+      </div>
+
+      <!-- DEDICATED TAB: RESUME BUILDER (BUG-001) -->
+      <div id="tab-resume" class="tab-pane">
+        <div class="panel-card" style="padding:22px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:18px;">
+            <div>
+              <h2 style="font-size:18px; font-weight:800; color:#0f172a; margin:0;">📄 Resume Builder &amp; Tailored CVs</h2>
+              <p style="font-size:12.5px; color:var(--text-muted); margin:4px 0 0;">Preview your Master CV, inspect tailored role CVs, or launch the AI Resume Diff &amp; Tailor studio.</p>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <a href="/api/pdf?file=cv/Vijay_Kumar_Senior_QA_CV.pdf&download=1" class="btn btn-primary btn-sm" download style="text-decoration:none; font-weight:700;">📥 Download Master CV</a>
+              <button class="btn btn-outline btn-sm" id="btn-resume-open-tailor" style="font-weight:700;">✨ Open AI Resume Tailor</button>
+            </div>
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-bottom:16px;">
+            <div style="background:#f8fafc; border:1px solid var(--border-light); border-radius:10px; padding:16px;">
+              <h4 style="margin:0 0 8px; font-size:14px; font-weight:800;">Master Resume</h4>
+              <p style="font-size:12.5px; color:var(--text-muted); margin:0 0 12px;">Vijay_Kumar_Senior_QA_CV.pdf — 4+ Years Senior QA Automation, Playwright, TypeScript, CI/CD.</p>
+              <button class="btn btn-outline btn-sm" onclick="viewDoc('cv/Vijay_Kumar_Senior_QA_CV.pdf', 'Vijay Kumar - Master CV (PDF)')">👁️ Preview &amp; LaTeX Source</button>
+            </div>
+            <div style="background:#f8fafc; border:1px solid var(--border-light); border-radius:10px; padding:16px;">
+              <h4 style="margin:0 0 8px; font-size:14px; font-weight:800;">Tailored Role CVs</h4>
+              <select id="resume-builder-job-select" style="width:100%; padding:8px 10px; border:1px solid var(--border-light); border-radius:6px; margin-bottom:10px; font-size:12.5px;"></select>
+              <button class="btn btn-primary btn-sm" id="btn-resume-builder-preview">👁️ Preview Selected Tailored CV</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- DEDICATED TAB: COVER LETTER BUILDER (BUG-001) -->
+      <div id="tab-cover-letter" class="tab-pane">
+        <div class="panel-card" style="padding:22px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:18px;">
+            <div>
+              <h2 style="font-size:18px; font-weight:800; color:#0f172a; margin:0;">✉️ Cover Letter Builder &amp; Library</h2>
+              <p style="font-size:12.5px; color:var(--text-muted); margin:4px 0 0;">Select any tracked role to view its tailored cover letter or draft a custom cover letter.</p>
+            </div>
+            <a href="/api/pdf?file=cover_letters/Vijay_Kumar_Cover_Letter.pdf&download=1" class="btn btn-primary btn-sm" download style="text-decoration:none; font-weight:700;">📥 Download Master Cover Letter</a>
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:16px;">
+            <div style="background:#f8fafc; border:1px solid var(--border-light); border-radius:10px; padding:16px;">
+              <h4 style="margin:0 0 8px; font-size:14px; font-weight:800;">Select Target Role</h4>
+              <select id="cl-builder-job-select" style="width:100%; padding:8px 10px; border:1px solid var(--border-light); border-radius:6px; margin-bottom:10px; font-size:12.5px;"></select>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button class="btn btn-outline btn-sm" id="btn-cl-builder-preview">👁️ Preview PDF / LaTeX</button>
+                <button class="btn btn-primary btn-sm" id="btn-cl-builder-copy">📋 Copy Draft Text</button>
+              </div>
+            </div>
+            <div style="background:#f8fafc; border:1px solid var(--border-light); border-radius:10px; padding:16px;">
+              <h4 style="margin:0 0 8px; font-size:14px; font-weight:800;">Live Cover Letter Draft</h4>
+              <textarea id="cl-builder-textarea" rows="8" style="width:100%; padding:10px; border:1px solid var(--border-light); border-radius:8px; font-size:12.5px; line-height:1.5;"></textarea>
             </div>
           </div>
         </div>
@@ -1417,7 +1642,7 @@
             <span class="dock-icon">⚖️</span>
             <div>
               <strong id="dock-count-text">0 Roles Selected</strong>
-              <span class="dock-sub">Ready for side-by-side PolicyBazaar comparison</span>
+              <span class="dock-sub">Ready for side-by-side role comparison</span>
             </div>
           </div>
           <div class="dock-actions">
@@ -1505,7 +1730,7 @@
       <div class="modal-header" style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-light); padding: 14px 20px; background: linear-gradient(135deg, #f8fafc, #eff6ff);">
         <div>
           <h3 style="margin: 0; font-size: 16px; font-weight: 800; color: #1e3a8a; display: flex; align-items: center; gap: 8px;">
-            <span>⚡</span> Fast-Track Application Assistant (50 Ready Jobs)
+            <span>⚡</span> Fast-Track Application Assistant (<span id="ft-ready-count">0</span> Ready Jobs)
           </h3>
           <p style="margin: 3px 0 0 0; font-size: 12px; color: #3b82f6;">Knock out 50 tailored applications with 1-click Playwright autofill, live OTP verification, and instant status logging.</p>
         </div>
@@ -1548,7 +1773,7 @@
           <div style="font-weight:800; font-size:12.5px; color:#92400e; margin-bottom:4px; display:flex; align-items:center; gap:6px;">
             <span>🔐</span> Verification Code Detected:
           </div>
-          <div style="font-size:12px; color:#78350f; line-height:1.5;">Enter the 6-digit confirmation code sent to <strong>vijaychuhan007@gmail.com</strong>:</div>
+          <div style="font-size:12px; color:#78350f; line-height:1.5;">Enter the 6-digit confirmation code sent to <strong class="profile-email-display">your configured email</strong>:</div>
           <div style="display:flex; gap:8px; margin-top:8px;">
             <input type="text" id="ft-input-code" placeholder="6-digit code e.g. 123456" maxlength="8" style="padding:8px 12px; border:2px solid #f59e0b; border-radius:6px; font-weight:700; font-size:13px; width:220px; outline:none; background:#fff;">
             <button class="btn btn-primary btn-sm" id="ft-btn-submit-code" style="background:#d97706; border:none; font-weight:700; padding:8px 16px; cursor:pointer;">
@@ -1583,7 +1808,7 @@
   </div>
 
   <!-- Floating Active Auto-Fill Session Dock -->
-  <div id="floating-autofill-dock" style="display:none; position:fixed; bottom:20px; right:24px; z-index:9998; width:380px; max-width:92vw; background:#ffffff; border:2px solid #3b82f6; border-radius:12px; box-shadow:0 12px 35px rgba(0,0,0,0.22); padding:16px; font-size:12.5px; animation: slideUp 0.3s ease;">
+  <div id="floating-autofill-dock" style="display:none; position:fixed; bottom:20px; right:24px; z-index:10050; width:380px; max-width:92vw; max-height:calc(100vh - 40px); overflow-y:auto; background:#ffffff; border:2px solid #3b82f6; border-radius:12px; box-shadow:0 12px 35px rgba(0,0,0,0.22); padding:16px; font-size:12.5px; animation: slideUp 0.3s ease;">
     <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px;">
       <strong style="color:#1d4ed8; font-size:13px; display:flex; align-items:center; gap:6px;">
         <span>🖥️</span> Auto-Fill Session Active
@@ -1599,7 +1824,7 @@
 
     <!-- OTP Input in Floating Dock -->
     <div id="float-otp-section" style="background:#fef3c7; border:1px solid #fde68a; border-radius:6px; padding:10px; margin-bottom:10px;">
-      <div style="font-weight:700; font-size:11.5px; color:#92400e; margin-bottom:4px;">🔐 Enter Verification Code (Email sent to vijaychuhan007@gmail.com):</div>
+      <div style="font-weight:700; font-size:11.5px; color:#92400e; margin-bottom:4px;">🔐 Enter Verification Code (Email sent to <span class="profile-email-display">your configured email</span>):</div>
       <div style="display:flex; gap:6px;">
         <input type="text" id="float-input-code" placeholder="6-digit code" maxlength="8" style="flex:1; padding:6px 10px; border:1px solid #f59e0b; border-radius:4px; font-weight:700; font-size:12px; outline:none;">
         <button id="float-btn-submit-code" style="background:#d97706; color:#fff; border:none; border-radius:4px; font-weight:700; font-size:11.5px; padding:6px 12px; cursor:pointer;">

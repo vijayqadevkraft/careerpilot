@@ -136,3 +136,7 @@ tools/autofill/code.json
 
 .vercel
 .env*
+
+# Private uploaded resumes
+data/resumes/
+

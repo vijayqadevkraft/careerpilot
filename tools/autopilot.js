@@ -129,7 +129,16 @@ const TARGET_QUERIES = [
   'manual tester',
   'sdet',
   'software tester',
-  'api testing qa'
+  'api testing qa',
+  'devops engineer',
+  'site reliability engineer',
+  'kubernetes docker devops',
+  'cloud devops ci/cd',
+  'terraform aws devops',
+  'qa mohali',
+  'devops mohali',
+  'qa chandigarh',
+  'devops chandigarh'
 ];
 
 // Helper: Read CSV Tracker
@@ -190,8 +199,33 @@ export function scoreJob(job) {
     }
   }
 
-  let score = 50; // Baseline for QA tech roles
+  let score = 50; // Baseline for QA / DevOps tech roles
   const highlights = [];
+
+  const titleLower = (job.title || '').toLowerCase();
+  const isDevOpsRole = /\b(devops|sre|site reliability|platform engineer|cloud engineer|infrastructure|devsecops)\b/.test(titleLower);
+
+  if (isDevOpsRole) {
+    score = 55;
+    const devopsCore = ['devops', 'sre', 'docker', 'kubernetes', 'k8s', 'terraform', 'ansible', 'helm', 'aws', 'azure', 'gcp', 'linux', 'prometheus', 'grafana', 'argocd'];
+    const matchedDevOps = devopsCore.filter(k => text.includes(k));
+    if (matchedDevOps.length > 0) {
+      score += Math.min(28, matchedDevOps.length * 7);
+      highlights.push(...matchedDevOps.slice(0, 4));
+    }
+    if (text.includes('ci/cd') || text.includes('pipeline') || text.includes('github actions') || text.includes('jenkins')) {
+      score += 10;
+      highlights.push('CI/CD Pipelines');
+    }
+    if (text.includes('remote') || text.includes('india') || text.includes('mohali') || text.includes('bengaluru') || text.includes('pune') || text.includes('hyderabad') || text.includes('chennai') || text.includes('gurgaon') || text.includes('noida')) {
+      score += 7;
+      highlights.push('Location Match');
+    }
+    return {
+      score: Math.min(score, 96),
+      highlights: highlights.join(', ') || 'DevOps / Cloud Infrastructure'
+    };
+  }
 
   // Dimension 1: Playwright & Automation (+25)
   if (text.includes('playwright')) {
@@ -227,6 +261,16 @@ export function scoreJob(job) {
   if (text.includes('api') || text.includes('postman') || text.includes('rest')) {
     score += 8;
     highlights.push('API Testing');
+  }
+
+  const isPunjabOrMohali = text.includes('mohali') || text.includes('chandigarh') || text.includes('punjab') || text.includes('zirakpur') || text.includes('kharar');
+  if (isPunjabOrMohali) {
+    score += 18;
+    highlights.push('Mohali / Punjab Priority');
+  }
+  if (text.includes('startup') || text.includes('saas') || text.includes('product')) {
+    score += 6;
+    highlights.push('Startup / Product');
   }
 
   // Dimension 5: Remote / Hub Location Match (+7)
@@ -432,7 +476,8 @@ export async function fetchLiveTechJobs() {
 
   for (const query of TARGET_QUERIES) {
     try {
-      const apiUrl = `https://freehire.me/api/v1/jobs/search?q=${encodeURIComponent(query)}&limit=30`;
+      const isDevOpsQuery = /devops|site reliability|kubernetes|terraform/.test(query);
+      const apiUrl = `https://freehire.me/api/v1/agent/jobs/search?q=${encodeURIComponent(query)}${isDevOpsQuery ? '&category=devops' : '&category=qa'}&limit=30&description_format=text`;
       const res = await fetch(apiUrl);
       if (!res.ok) continue;
       const json = await res.json();
@@ -465,13 +510,14 @@ export async function fetchLiveTechJobs() {
         const title = (item.title || '').trim();
         const lowerTitle = title.toLowerCase();
 
-        // 3. Must be relevant QA / SDET / Automation / Test role
+        // 3. Must be relevant QA / SDET / Automation / Test OR DevOps / SRE / Cloud role
         const isQaRole = lowerTitle.includes('qa') ||
                          lowerTitle.includes('test') ||
                          lowerTitle.includes('sdet') ||
                          lowerTitle.includes('quality') ||
                          lowerTitle.includes('automation');
-        if (!isQaRole) continue;
+        const isDevOpsRole = /\b(devops|sre|site reliability|platform engineer|cloud engineer|infrastructure|devsecops)\b/.test(lowerTitle);
+        if (!isQaRole && !isDevOpsRole) continue;
 
         const company = (item.company || 'Tech Company').replace(/^careers\./i, '').trim();
         const cleanDesc = (item.description || '')

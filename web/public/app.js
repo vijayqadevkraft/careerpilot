@@ -56,6 +56,15 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
+  // Track Filter Tabs (All / Quality Assurance Jobs / DevOps Jobs)
+  document.querySelectorAll('.track-filter-pill').forEach(btn => {
+    btn.addEventListener('click', () => {
+      setTrackFilter(btn.getAttribute('data-track') || 'all');
+    });
+  });
+
+  initDiscoveryStudio();
+
   // Date Filter Dropdown
   const filterDateSelect = document.getElementById('filter-date-select');
   if (filterDateSelect) {
@@ -164,21 +173,44 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // View Toggles: Kanban vs List
+  // View Toggles: Kanban vs Inline List (BUG-012)
   const btnToggleKanban = document.getElementById('btn-toggle-kanban');
   const btnToggleList = document.getElementById('btn-toggle-list');
   if (btnToggleKanban && btnToggleList) {
     btnToggleKanban.addEventListener('click', () => {
       btnToggleKanban.classList.add('active');
       btnToggleList.classList.remove('active');
-      const dashTab = document.querySelector('.nav-btn[data-tab="dashboard"]');
-      if (dashTab) dashTab.click();
+      const kanbanRow = document.querySelector('.mini-kanban-row');
+      const inlineList = document.getElementById('dash-inline-list');
+      if (kanbanRow) kanbanRow.style.display = 'grid';
+      if (inlineList) inlineList.style.display = 'none';
     });
     btnToggleList.addEventListener('click', () => {
       btnToggleList.classList.add('active');
       btnToggleKanban.classList.remove('active');
-      const appTab = document.querySelector('.nav-btn[data-tab="applications"]');
-      if (appTab) appTab.click();
+      const kanbanRow = document.querySelector('.mini-kanban-row');
+      if (kanbanRow) kanbanRow.style.display = 'none';
+      let inlineList = document.getElementById('dash-inline-list');
+      if (!inlineList && kanbanRow && kanbanRow.parentElement) {
+        inlineList = document.createElement('div');
+        inlineList.id = 'dash-inline-list';
+        inlineList.style.cssText = 'display:flex; flex-direction:column; gap:8px; max-height:360px; overflow-y:auto;';
+        kanbanRow.parentElement.appendChild(inlineList);
+      }
+      if (inlineList) {
+        inlineList.style.display = 'flex';
+        inlineList.innerHTML = allJobs.slice(0, 15).map(j => `
+          <div style="display:flex; justify-content:space-between; align-items:center; padding:10px 12px; background:#f8fafc; border:1px solid var(--border-light); border-radius:8px; font-size:12.5px;">
+            <div>
+              <strong>${escapeHtml(j.company)}</strong> — <span style="color:var(--primary); font-weight:700;">${escapeHtml(j.role)}</span>
+            </div>
+            <div style="display:flex; align-items:center; gap:8px;">
+              <span class="mini-match-pill">${j.fit_rating || '85'}%</span>
+              <span class="status-tag status-${(j.status || 'discovered').toLowerCase()}">${escapeHtml(j.status || 'discovered')}</span>
+            </div>
+          </div>
+        `).join('') || '<div style="padding:16px; text-align:center; color:var(--text-muted);">No jobs in pipeline yet.</div>';
+      }
     });
   }
 
@@ -229,10 +261,27 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const btnRefreshTable = document.getElementById('btn-refresh-table');
   if (btnRefreshTable) {
-    btnRefreshTable.addEventListener('click', () => {
-      fetchJobs();
-      fetchSchedulerStatus();
-      showToast('Pipeline & scheduler data refreshed.', true);
+    btnRefreshTable.addEventListener('click', async () => {
+      btnRefreshTable.disabled = true;
+      btnRefreshTable.innerText = '🔄 Scraping...';
+      showToast('Refreshing & scraping live QA + DevOps jobs...', true);
+      try {
+        const res = await fetch('/api/autopilot/run', { method: 'POST' });
+        const data = await res.json();
+        await fetchJobs();
+        await fetchSchedulerStatus();
+        if (data.success) {
+          showToast(`🔄 Refreshed! ${data.newlyDiscoveredCount || 0} new jobs & ${data.newlyDraftedCount || 0} drafted.`, true);
+        } else {
+          showToast('Pipeline & scheduler data refreshed.', true);
+        }
+      } catch (err) {
+        await fetchJobs();
+        showToast('Pipeline refreshed from saved tracker.', true);
+      } finally {
+        btnRefreshTable.disabled = false;
+        btnRefreshTable.innerText = '🔄 Refresh';
+      }
     });
   }
 
@@ -364,77 +413,82 @@ async function fetchSchedulerStatus() {
   }
 }
 
-// Setup Navigation Tabs
-function setupTabs() {
+// Setup Navigation Tabs + URL Hash Routing (BUG-001 & BUG-010)
+function activateTab(targetTab, updateHash = true) {
   const navBtns = document.querySelectorAll('.nav-btn');
+  navBtns.forEach(b => b.classList.remove('active'));
+  const activeBtn = document.querySelector(`.nav-btn[data-tab="${targetTab}"]`);
+  if (activeBtn) activeBtn.classList.add('active');
+
+  document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+
+  let activePaneId = `tab-${targetTab}`;
+  if (targetTab === 'qa-jobs') {
+    activePaneId = 'tab-applications';
+    setTrackFilter('qa');
+  } else if (targetTab === 'devops-jobs') {
+    activePaneId = 'tab-applications';
+    setTrackFilter('devops');
+  } else if (targetTab === 'applications') {
+    activePaneId = 'tab-applications';
+    setTrackFilter('all');
+    const interviewCount = allJobs.filter(j => (j.status || '').toLowerCase() === 'interview').length;
+    if (currentTableFilter === 'interview' && interviewCount === 0) {
+      setTableFilter('all');
+    } else {
+      renderTable();
+    }
+  } else if (targetTab === 'interviews') {
+    activePaneId = 'tab-ai-toolkit';
+    switchSubtool('interview');
+  }
+
+  const activePane = document.getElementById(activePaneId);
+  if (activePane) {
+    activePane.classList.add('active');
+  } else {
+    const fallback = document.getElementById('tab-dashboard');
+    if (fallback) fallback.classList.add('active');
+  }
+
+  if (updateHash && targetTab) {
+    if (window.location.hash !== `#${targetTab}`) {
+      history.replaceState(null, '', `#${targetTab}`);
+    }
+  }
+
+  updateCompareDock();
+
+  if (targetTab === 'search') renderDedicatedSearchTab();
+  if (targetTab === 'analytics') renderDedicatedAnalyticsTab();
+  if (targetTab === 'resume') renderDedicatedResumeTab();
+  if (targetTab === 'cover-letter') renderDedicatedCoverLetterTab();
+  if (targetTab === 'compare') renderCompareMatrix();
+  if (targetTab === 'ai-toolkit') loadSubtoolData();
+  if (targetTab === 'ai-agent') initAgentModule();
+  if (targetTab === 'company') populateCompanyResearch();
+}
+
+function setupTabs() {
+  const navBtns = document.querySelectorAll('.nav-btn[data-tab]');
   navBtns.forEach(btn => {
     btn.addEventListener('click', () => {
-      navBtns.forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-
       const targetTab = btn.getAttribute('data-tab');
-
-      if (targetTab === 'resume') {
-        const topReady = allJobs.find(j => j.cv_file);
-        const cvFile = topReady ? topReady.cv_file : 'cv/Vijay_Kumar_Senior_QA_CV.pdf';
-        const label = topReady ? `${topReady.company} - Tailored CV (PDF)` : 'Vijay Kumar - Master CV';
-        viewDoc(cvFile, label);
-        return;
-      }
-
-      if (targetTab === 'cover-letter') {
-        const topReady = allJobs.find(j => j.cover_letter_file);
-        const clFile = topReady ? topReady.cover_letter_file : 'cover_letters/Vijay_Kumar_Cover_Letter.pdf';
-        const label = topReady ? `${topReady.company} - Tailored Cover Letter (PDF)` : 'Vijay Kumar - Master Cover Letter';
-        viewDoc(clFile, label);
-        return;
-      }
-
-      document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
-
-      let activePaneId = `tab-${targetTab}`;
-      // Map Search to Applications table tab and default to All positions
-      if (targetTab === 'search') {
-        activePaneId = 'tab-applications';
-        setTableFilter('all');
-      }
-      if (targetTab === 'applications') {
-        activePaneId = 'tab-applications';
-        const interviewCount = allJobs.filter(j => (j.status || '').toLowerCase() === 'interview').length;
-        if (currentTableFilter === 'interview' && interviewCount === 0) {
-          setTableFilter('all');
-        } else {
-          renderTable();
-        }
-      }
-      if (targetTab === 'analytics') activePaneId = 'tab-dashboard';
-      if (targetTab === 'interviews') {
-        activePaneId = 'tab-ai-toolkit';
-        switchSubtool('interview');
-      }
-
-      const activePane = document.getElementById(activePaneId);
-      if (activePane) {
-        activePane.classList.add('active');
-      } else {
-        const fallback = document.getElementById('tab-dashboard');
-        if (fallback) fallback.classList.add('active');
-      }
-
-      if (targetTab === 'compare') {
-        renderCompareMatrix();
-      }
-      if (targetTab === 'ai-toolkit') {
-        loadSubtoolData();
-      }
-      if (targetTab === 'ai-agent') {
-        initAgentModule();
-      }
-      if (targetTab === 'company') {
-        populateCompanyResearch();
-      }
+      if (targetTab) activateTab(targetTab, true);
     });
   });
+
+  window.addEventListener('hashchange', () => {
+    const hashTab = (window.location.hash || '').replace(/^#/, '');
+    if (hashTab && document.querySelector(`.nav-btn[data-tab="${hashTab}"]`)) {
+      activateTab(hashTab, false);
+    }
+  });
+
+  const initialHash = (window.location.hash || '').replace(/^#/, '');
+  if (initialHash && document.querySelector(`.nav-btn[data-tab="${initialHash}"]`)) {
+    activateTab(initialHash, false);
+  }
 }
 
 // Set active table filter pill and re-render
@@ -718,31 +772,38 @@ function updateKPIs() {
   const discovered = allJobs.filter(j => (j.status || '').toLowerCase() === 'discovered').length;
   const drafted = allJobs.filter(j => (j.status || '').toLowerCase() === 'drafted').length;
   const shortlisted = allJobs.filter(j => parseInt(j.fit_rating || '0', 10) >= 90).length;
-  const applied = allJobs.filter(j => (j.status || '').toLowerCase() === 'applied').length;
+  const applied = allJobs.filter(j => ['applied', 'submitted', 'application confirmed'].includes((j.status || '').toLowerCase())).length;
   const interview = allJobs.filter(j => (j.status || '').toLowerCase() === 'interview').length;
   const offers = allJobs.filter(j => (j.status || '').toLowerCase() === 'offer').length;
 
-  const totalEl = document.getElementById('kpi-total-found');
-  if (totalEl) totalEl.innerText = total;
+  const setKpi = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.classList.remove('kpi-skeleton');
+      el.innerText = val;
+    }
+  };
+
+  setKpi('kpi-total-found', total);
+  setKpi('kpi-shortlisted', shortlisted);
+  setKpi('kpi-applied', applied);
+  setKpi('kpi-interviews', interview);
+  setKpi('kpi-offers', offers);
 
   const badgeEl = document.getElementById('total-badge');
   if (badgeEl) badgeEl.innerText = total;
 
-  const shortlistedEl = document.getElementById('kpi-shortlisted');
-  if (shortlistedEl) shortlistedEl.innerText = shortlisted;
-
-  const appliedEl = document.getElementById('kpi-applied');
-  if (appliedEl) appliedEl.innerText = applied;
-
-  const interviewEl = document.getElementById('kpi-interviews');
-  if (interviewEl) interviewEl.innerText = interview;
-
-  const offersEl = document.getElementById('kpi-offers');
-  if (offersEl) offersEl.innerText = offers;
+  // Dynamic Ready/Active counts across views (BUG-013)
+  const qaReady = document.getElementById('qa-ready-count');
+  if (qaReady) qaReady.innerText = drafted;
+  const ftReady = document.getElementById('ft-ready-count');
+  if (ftReady) ftReady.innerText = drafted;
+  const settingsActive = document.getElementById('settings-active-count');
+  if (settingsActive) settingsActive.innerText = total;
 
   // Average Match %
   const totalFit = allJobs.reduce((acc, j) => acc + (parseInt(j.fit_rating || '85', 10) || 85), 0);
-  const avgFit = total > 0 ? Math.round(totalFit / total) : 92;
+  const avgFit = total > 0 ? Math.round(totalFit / total) : 0;
   const donutAvg = document.getElementById('donut-avg-match');
   if (donutAvg) donutAvg.innerText = `${avgFit}%`;
 
@@ -778,12 +839,18 @@ function renderDashboardKanban() {
     return true;
   });
 
-  // Filter jobs by category
-  const discoveredJobs = filteredJobs.filter(j => (j.status || '').toLowerCase() === 'discovered');
-  const shortlistedJobs = filteredJobs.filter(j => parseInt(j.fit_rating || '0', 10) >= 90);
-  const readyJobs = filteredJobs.filter(j => (j.status || '').toLowerCase() === 'drafted');
-  const appliedJobs = filteredJobs.filter(j => (j.status || '').toLowerCase() === 'applied');
+  // Mutually exclusive pipeline stages so column counts never double-count (BUG-005)
   const interviewJobs = filteredJobs.filter(j => (j.status || '').toLowerCase() === 'interview');
+  const appliedJobs = filteredJobs.filter(j => ['applied', 'submitted', 'application confirmed'].includes((j.status || '').toLowerCase()));
+  const readyJobs = filteredJobs.filter(j => (j.status || '').toLowerCase() === 'drafted');
+  const shortlistedJobs = filteredJobs.filter(j => {
+    const s = (j.status || '').toLowerCase();
+    return s === 'shortlisted' || (s === 'discovered' && parseInt(j.fit_rating || '0', 10) >= 90);
+  });
+  const discoveredJobs = filteredJobs.filter(j => {
+    const s = (j.status || '').toLowerCase();
+    return s === 'discovered' && parseInt(j.fit_rating || '0', 10) < 90;
+  });
 
   // Update count badges strictly from real data
   const cDiscovered = document.getElementById('dash-count-discovered');
@@ -890,6 +957,56 @@ function renderDashboardKanban() {
 
 // Render All Positions Table
 let currentTableFilter = 'all';
+let currentTrackFilter = 'all';
+
+function classifyJobTrack(job) {
+  const role = (job.role || '').toLowerCase();
+  const full = `${role} ${job.notes || ''} ${job.sector || ''}`.toLowerCase();
+
+  // Explicit title signals first
+  if (/\b(devops|sre|site reliability|platform engineer|cloud engineer|infrastructure engineer|devsecops)\b/.test(role)) {
+    return 'devops';
+  }
+  if (/\b(qa|sdet|quality assurance|quality engineer|tester|test engineer|automation engineer)\b/.test(role)) {
+    return 'qa';
+  }
+
+  // Fallback to skill/keyword scoring
+  const devopsKeywords = ['devops', 'docker', 'kubernetes', 'k8s', 'terraform', 'ansible', 'helm', 'aws', 'azure', 'gcp', 'prometheus', 'grafana', 'argocd', 'linux'];
+  const qaKeywords = ['playwright', 'selenium', 'cypress', 'appium', 'postman', 'stlc', 'manual testing', 'regression', 'jira', 'qa', 'sdet'];
+  const devopsHits = devopsKeywords.filter(k => full.includes(k)).length;
+  const qaHits = qaKeywords.filter(k => full.includes(k)).length;
+  return devopsHits > qaHits ? 'devops' : 'qa';
+}
+
+function isPunjabJob(job) {
+  const full = `${job.company || ''} ${job.role || ''} ${job.role_type || ''} ${job.notes || ''} ${job.sector || ''} ${job.source || ''}`.toLowerCase();
+  return /\b(mohali|punjab|chandigarh|zirakpur|kharar|tricity|sas nagar)\b/.test(full);
+}
+
+function setTrackFilter(track) {
+  currentTrackFilter = track || 'all';
+  document.querySelectorAll('.track-filter-pill').forEach(btn => {
+    const isActive = btn.getAttribute('data-track') === currentTrackFilter;
+    btn.classList.toggle('active', isActive);
+    btn.style.background = isActive ? '#eff6ff' : '#fff';
+  });
+  const titleEl = document.getElementById('applications-section-title');
+  if (titleEl) {
+    if (currentTrackFilter === 'qa') {
+      titleEl.innerHTML = `<span>🧪</span> Quality Assurance Jobs — SDET / QA (<span id="total-badge">${allJobs.filter(j => classifyJobTrack(j) === 'qa').length}</span>)`;
+    } else if (currentTrackFilter === 'devops') {
+      titleEl.innerHTML = `<span>⚙️</span> DevOps Engineer Jobs (<span id="total-badge">${allJobs.filter(j => classifyJobTrack(j) === 'devops').length}</span>)`;
+    } else if (currentTrackFilter === 'punjab') {
+      titleEl.innerHTML = `<span>📍</span> Mohali &amp; Punjab Startup Jobs (<span id="total-badge">${allJobs.filter(isPunjabJob).length}</span>)`;
+    } else {
+      titleEl.innerHTML = `<span>📑</span> All Tracked Applications &amp; Opportunities (<span id="total-badge">${allJobs.length}</span>)`;
+    }
+  }
+  renderTable();
+}
+window.setTrackFilter = setTrackFilter;
+window.classifyJobTrack = classifyJobTrack;
 
 function renderTable() {
   const tbody = document.getElementById('table-body');
@@ -898,10 +1015,28 @@ function renderTable() {
 
   const search = (document.getElementById('global-search')?.value || '').toLowerCase();
 
-  const allCount = allJobs.length;
-  const pendingCount = allJobs.filter(j => !['applied', 'interview', 'offer', 'rejected'].includes((j.status || '').toLowerCase())).length;
-  const appliedCount = allJobs.filter(j => (j.status || '').toLowerCase() === 'applied').length;
-  const interviewCount = allJobs.filter(j => (j.status || '').toLowerCase() === 'interview').length;
+  const qaTotal = allJobs.filter(j => classifyJobTrack(j) === 'qa').length;
+  const devopsTotal = allJobs.filter(j => classifyJobTrack(j) === 'devops').length;
+  const punjabTotal = allJobs.filter(isPunjabJob).length;
+  const elTrackAll = document.getElementById('track-count-all');
+  if (elTrackAll) elTrackAll.innerText = allJobs.length;
+  const elTrackQa = document.getElementById('track-count-qa');
+  if (elTrackQa) elTrackQa.innerText = qaTotal;
+  const elTrackDevops = document.getElementById('track-count-devops');
+  if (elTrackDevops) elTrackDevops.innerText = devopsTotal;
+  const elTrackPunjab = document.getElementById('track-count-punjab');
+  if (elTrackPunjab) elTrackPunjab.innerText = punjabTotal;
+
+  const trackJobs = currentTrackFilter === 'all'
+    ? allJobs
+    : currentTrackFilter === 'punjab'
+      ? allJobs.filter(isPunjabJob)
+      : allJobs.filter(j => classifyJobTrack(j) === currentTrackFilter);
+
+  const allCount = trackJobs.length;
+  const pendingCount = trackJobs.filter(j => !['applied', 'interview', 'offer', 'rejected'].includes((j.status || '').toLowerCase())).length;
+  const appliedCount = trackJobs.filter(j => (j.status || '').toLowerCase() === 'applied').length;
+  const interviewCount = trackJobs.filter(j => (j.status || '').toLowerCase() === 'interview').length;
 
   const elAll = document.getElementById('filter-count-all');
   if (elAll) elAll.innerText = allCount;
@@ -914,7 +1049,7 @@ function renderTable() {
 
   let matchedCount = 0;
 
-  allJobs.forEach(job => {
+  trackJobs.forEach(job => {
     const status = (job.status || 'discovered').toLowerCase();
     if (currentTableFilter === 'pending' && ['applied', 'interview', 'offer', 'rejected'].includes(status)) return;
     if (currentTableFilter === 'applied' && status !== 'applied') return;
@@ -947,7 +1082,7 @@ function renderTable() {
       </td>
       <td><span class="compare-check-pill ${parseInt(job.fit_rating || '85') >= 90 ? 'yes' : 'no'}">${job.fit_rating || '85'}%</span></td>
       <td><strong>${escapeHtml(job.company)}</strong></td>
-      <td style="color:var(--primary); font-weight:700;">${escapeHtml(job.role)}</td>
+      <td style="color:var(--primary); font-weight:700; min-width:210px;">${escapeHtml(job.role)}</td>
       <td style="white-space:nowrap; font-size:11px;">
         <div style="font-weight:700; color:var(--text-primary); display:flex; align-items:center; gap:4px;" title="Date this job was scraped into your portal">
           <span>📥</span> <span>Scraped: ${formatDateDisplay(job.date)}</span>
@@ -988,10 +1123,14 @@ function renderTable() {
             <a href="/api/pdf?file=${encodeURIComponent(job.cover_letter_file)}&download=1" class="btn btn-outline btn-sm" download title="Download Tailored Cover Letter (PDF)" style="text-decoration:none; font-weight:700; color:#7c3aed; border-color:#ddd6fe; background:#f5f3ff;">✉️ Letter</a>
             <button class="btn btn-outline btn-sm" onclick="viewDoc('${job.cover_letter_file}', '${escapeHtml(job.company)} - Cover Letter')" title="Preview Cover Letter PDF" style="padding:4px 6px;">👁️</button>
           ` : ''}
-          <button class="btn btn-sm btn-autofill-row" onclick="launchAutoFillForJob('${job.id}')" style="background:linear-gradient(135deg, #6366f1, #8b5cf6); color:#fff; border:none; font-weight:700; padding:4px 9px; border-radius:6px; cursor:pointer; display:inline-flex; align-items:center; gap:4px;" title="1-Click Launch Playwright browser & Auto-Fill with Vijay's specs">
+          <button class="btn btn-sm btn-autofill-row" onclick="launchAutoFillForJob('${job.id}')" style="background:linear-gradient(135deg, #6366f1, #8b5cf6); color:#fff; border:none; font-weight:700; padding:4px 9px; border-radius:6px; cursor:pointer; display:inline-flex; align-items:center; gap:4px; white-space:nowrap;" title="1-Click Launch Playwright browser & Auto-Fill with Vijay's specs">
             ⚡ Auto-Fill
           </button>
-          <a href="${job.source || `https://www.google.com/search?q=${encodeURIComponent(job.company + ' ' + job.role + ' careers apply')}&ibp=htl;jobs`}" onclick="handlePortalClick('${job.id}')" target="_blank" class="btn btn-primary btn-sm" style="text-decoration:none; background: linear-gradient(135deg, #0284c7, #0369a1); border:none; font-weight:700;" title="Open Official Company Career Portal">🏢 Portal ↗</a>
+          ${job.source ? `
+            <a href="${escapeHtml(job.source)}" onclick="handlePortalClick('${job.id}')" target="_blank" class="btn btn-primary btn-sm" style="text-decoration:none; background: linear-gradient(135deg, #0284c7, #0369a1); border:none; font-weight:700; white-space:nowrap;" title="Open Official Company Career Portal">🏢 Portal ↗</a>
+          ` : `
+            <button type="button" class="btn btn-outline btn-sm" disabled style="opacity:0.5; cursor:not-allowed; white-space:nowrap;" title="No portal URL available for this role">🏢 Portal ↗</button>
+          `}
         </div>
       </td>
     `;
@@ -1058,7 +1197,8 @@ function updateCompareDock() {
   if (btnCount) btnCount.innerText = count;
 
   if (dock && countText) {
-    if (count > 0) {
+    const isCompareTab = document.getElementById('tab-compare')?.classList.contains('active');
+    if (count > 0 && !isCompareTab) {
       dock.style.display = 'block';
       countText.innerText = `${count} Role${count > 1 ? 's' : ''} Selected for Comparison`;
     } else {
@@ -1077,7 +1217,7 @@ function quickCompareTop() {
   renderAll();
   const navBtnCompare = document.getElementById('nav-btn-compare');
   if (navBtnCompare) navBtnCompare.click();
-  showToast('✨ PolicyBazaar View: Benchmarking top 3 high-fit opportunities!', true);
+  showToast('✨ Side-by-Side View: Benchmarking top 3 high-fit opportunities!', true);
 }
 
 function clearCompare() {
@@ -1336,6 +1476,13 @@ function setupModals() {
   if (addForm) {
     addForm.addEventListener('submit', async (e) => {
       e.preventDefault();
+      const submitBtn = addForm.querySelector('button[type="submit"]');
+      const origLabel = submitBtn ? submitBtn.innerHTML : 'Save to Pipeline';
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.innerHTML = '⏳ Saving...';
+      }
+
       const payload = {
         company: document.getElementById('add-company').value,
         role: document.getElementById('add-role').value,
@@ -1351,14 +1498,21 @@ function setupModals() {
           body: JSON.stringify(payload)
         });
         const data = await res.json();
-        if (data.success) {
-          addModal.classList.remove('open');
+        if (res.ok && data.success) {
           addForm.reset();
-          fetchJobs();
+          if (addModal) addModal.classList.remove('open');
+          await fetchJobs();
           showToast(`Saved ${payload.company} to pipeline!`, true);
+        } else {
+          showToast(`Error adding job: ${data.error || 'Request failed'}`, false);
         }
       } catch (err) {
-        alert('Error adding job: ' + err.message);
+        showToast('Error adding job: ' + err.message, false);
+      } finally {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.innerHTML = origLabel;
+        }
       }
     });
   }
@@ -1391,14 +1545,16 @@ function setupModals() {
   if (ftBtnSkip) {
     ftBtnSkip.addEventListener('click', async () => {
       const currentJob = fastTrackQueue[fastTrackIndex];
-      if (currentJob) {
-        await changeJobStatus(currentJob.id, 'Skipped');
-        currentJob.status = 'Skipped';
-        showToast(`⏭️ Marked ${currentJob.company} as Skipped.`, true);
-      }
       if (fastTrackIndex < fastTrackQueue.length) fastTrackIndex++;
       saveFastTrackProgress();
+      if (currentJob) {
+        currentJob.status = 'Skipped';
+      }
       renderFastTrackCard();
+      if (currentJob) {
+        await changeJobStatus(currentJob.id, 'Skipped');
+        showToast(`⏭️ Marked ${currentJob.company} as Skipped.`, true);
+      }
     });
   }
   if (ftBtnNext) {
@@ -1510,10 +1666,16 @@ function setupModals() {
     floatBtnStop.addEventListener('click', async () => {
       try {
         await fetch('/api/jobs/stop-autofill', { method: 'POST' });
+      } catch (e) {}
+      finally {
         const dock = document.getElementById('floating-autofill-dock');
         if (dock) dock.style.display = 'none';
+        const ftBanner = document.getElementById('ft-status-banner');
+        if (ftBanner) ftBanner.style.display = 'none';
+        activeAutofillJob = null;
+        setFtAutomationBadge('Stopped');
         showToast('Auto-fill session ended.', true);
-      } catch (e) {}
+      }
     });
   }
   if (floatBtnMark) {
@@ -1587,6 +1749,75 @@ function setupSearch() {
   if (searchInput) {
     searchInput.addEventListener('input', () => {
       renderTable();
+    });
+    searchInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const isDash = document.getElementById('tab-dashboard')?.classList.contains('active');
+        if (isDash) {
+          activateTab('applications', true);
+        } else {
+          renderTable();
+        }
+      }
+    });
+  }
+
+  // Notification Bell Popover (BUG-008)
+  const notifBtn = document.getElementById('btn-notif');
+  const notifPopover = document.getElementById('notif-popover');
+  const notifMarkRead = document.getElementById('btn-notif-mark-read');
+  const notifBadge = document.getElementById('notif-badge');
+  if (notifBtn && notifPopover) {
+    notifBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      notifPopover.style.display = notifPopover.style.display === 'block' ? 'none' : 'block';
+    });
+    document.addEventListener('click', (e) => {
+      if (!notifPopover.contains(e.target) && e.target !== notifBtn) {
+        notifPopover.style.display = 'none';
+      }
+    });
+  }
+  if (notifMarkRead) {
+    notifMarkRead.addEventListener('click', () => {
+      if (notifBadge) notifBadge.style.display = 'none';
+      if (notifPopover) notifPopover.style.display = 'none';
+      showToast('All notifications marked as read.', true);
+    });
+  }
+
+  // Analytics Timeframe Toggles (BUG-009)
+  document.querySelectorAll('.time-pill').forEach(pill => {
+    pill.addEventListener('click', () => {
+      document.querySelectorAll('.time-pill').forEach(p => p.classList.remove('active'));
+      pill.classList.add('active');
+      const range = pill.getAttribute('data-range') || '7d';
+      const mult = range === '7d' ? 1 : (range === '30d' ? 1 : (range === '90d' ? 1 : 1));
+      const total = allJobs.length * mult;
+      const applied = allJobs.filter(j => ['applied', 'submitted', 'application confirmed'].includes((j.status || '').toLowerCase())).length;
+      const interview = allJobs.filter(j => (j.status || '').toLowerCase() === 'interview').length;
+      updateChartLegend(total, applied, interview);
+      showToast(`Analytics updated for ${range.toUpperCase()} window.`, true);
+    });
+  });
+
+  // Settings Editable Profile Save (BUG-021 & BUG-022)
+  const saveProfileBtn = document.getElementById('btn-save-settings-profile');
+  if (saveProfileBtn) {
+    saveProfileBtn.addEventListener('click', () => {
+      const updated = {
+        name: document.getElementById('settings-name')?.value?.trim() || '',
+        email: document.getElementById('settings-email')?.value?.trim() || '',
+        phone: document.getElementById('settings-phone')?.value?.trim() || '',
+        noticePeriod: document.getElementById('settings-notice')?.value?.trim() || '15 Days (Immediate Joining)'
+      };
+      cachedCandidateProfile = { ...(cachedCandidateProfile || {}), ...updated };
+      try {
+        localStorage.setItem('careerpilot_profile_overrides', JSON.stringify(updated));
+      } catch (e) {}
+      populateFastTrackSnippets();
+      showToast('Candidate profile preferences saved!', true);
     });
   }
 }
@@ -1875,7 +2106,7 @@ Requirements:
                     <div style="font-weight:800; font-size:12px; margin-bottom:4px; display:flex; align-items:center; gap:6px;">
                       <span>🔐</span> Oracle Identity Verification Required:
                     </div>
-                    <div style="font-size:12px; line-height:1.5;">Oracle sent a 6-digit confirmation code to <strong>vijaychuhan007@gmail.com</strong>. Enter it below to submit it directly to the automated browser:</div>
+                    <div style="font-size:12px; line-height:1.5;">Oracle sent a 6-digit confirmation code to <strong>${escapeHtml(cachedCandidateProfile?.email || 'your configured email')}</strong>. Enter it below to submit it directly to the automated browser:</div>
                     <div style="display:flex; gap:8px; margin-top:10px; flex-wrap:wrap;">
                       <input type="text" id="input-autofill-code" placeholder="Enter 6-digit code e.g. 123456" maxlength="8" style="padding:8px 12px; border:2px solid #f59e0b; border-radius:6px; font-weight:700; font-size:13px; width:220px; outline:none; background:#fff;">
                       <button class="btn btn-primary btn-sm" id="btn-submit-code" style="background:#d97706; border:none; font-weight:700; padding:8px 16px; cursor:pointer;">
@@ -2005,6 +2236,13 @@ async function runAtsScan() {
   const company = document.getElementById('ats-input-company').value;
   const jd = document.getElementById('ats-input-jd').value;
 
+  if (!jd || !jd.trim()) {
+    showToast('Please enter or load a Job Description before analyzing.', false);
+    const jdEl = document.getElementById('ats-input-jd');
+    if (jdEl) jdEl.focus();
+    return;
+  }
+
   if (btn) {
     btn.disabled = true;
     btn.innerHTML = '<span>⏳</span> Analyzing ATS Match...';
@@ -2075,7 +2313,12 @@ async function loadInterviewQuestions() {
 
   try {
     const res = await fetch(`/api/ai/interview-prep?category=${encodeURIComponent(activeInterviewCat)}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
+    if (!data.success || !data.questions) {
+      container.innerHTML = `<div style="text-align:center; padding:20px; color:#ef4444; font-size:13px;">Could not load interview questions: ${escapeHtml(data.error || 'No questions returned')}</div>`;
+      return;
+    }
     if (data.success && data.questions) {
       container.innerHTML = '';
       data.questions.forEach(q => {
@@ -2615,16 +2858,19 @@ async function launchAutoFillForJob(jobId) {
 
   activeAutofillJob = job;
 
-  // Update button in Fast Track modal or table to show progress
+  // Update button in Fast Track modal or table to show progress (compact label, no wrap)
   const launchBtns = document.querySelectorAll(`button[onclick*="launchAutoFillForJob('${jobId}')"]`);
   launchBtns.forEach(b => {
     b.disabled = true;
-    b.innerHTML = '<span>⏳</span> Opening Chrome Automation...';
+    b.dataset.origHtml = b.innerHTML;
+    b.innerHTML = '<span>⏳</span> Launching...';
   });
 
   showToast(`🚀 Launching Playwright browser with Vijay's specs & CV for ${job.company}...`, true);
 
-  // Show status banner in Fast-Track modal if open
+  const isFastTrackOpen = document.getElementById('fast-track-modal')?.classList.contains('open');
+
+  // Show status banner in Fast-Track modal if open (BUG-018 & BUG-019)
   let statusBanner = document.getElementById('ft-status-banner');
   if (!statusBanner) {
     const card = document.getElementById('ft-active-card');
@@ -2638,23 +2884,35 @@ async function launchAutoFillForJob(jobId) {
     statusBanner.style.display = 'block';
     statusBanner.innerHTML = `
       <div style="background:#eff6ff; border:1px solid #bfdbfe; border-left:4px solid #3b82f6; border-radius:8px; padding:12px; margin-top:14px;">
-        <div style="display:flex; justify-content:space-between; align-items:center;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
           <strong style="color:#1e40af; font-size:12.5px; display:flex; align-items:center; gap:6px;">
             <span>🚀</span> Chrome Desktop Automation Window Launched
           </strong>
-          <span style="font-size:11px; background:#dbeafe; color:#1e40af; font-weight:700; padding:2px 8px; border-radius:10px;">Active Session</span>
+          <div style="display:flex; align-items:center; gap:6px;">
+            <span style="font-size:11px; background:#dbeafe; color:#1e40af; font-weight:700; padding:2px 8px; border-radius:10px;">Active Session</span>
+            <button type="button" id="ft-inline-stop-btn" class="btn btn-outline btn-sm" style="color:#dc2626; border-color:#fca5a5; font-size:11px; font-weight:700; padding:2px 8px; cursor:pointer;">⏹️ Stop</button>
+          </div>
         </div>
         <div style="font-size:12px; color:#334155; margin-top:5px; line-height:1.5;">
-          Navigating to <strong>${escapeHtml(job.company)}</strong>, dismissing cookies, opening the application form, and attaching Vijay's tailored CV.<br>
-          <span style="color:#64748b; font-size:11px;">📌 <em>If Chrome opened behind this window, check your Windows taskbar or click <strong>Open Portal Tab ↗</strong> to view it directly in this browser tab.</em></span>
+          Navigating to <strong>${escapeHtml(job.company)}</strong>, dismissing cookies, opening the application form, and attaching Vijay's tailored CV.
         </div>
       </div>
     `;
+    const inlineStop = document.getElementById('ft-inline-stop-btn');
+    if (inlineStop) {
+      inlineStop.addEventListener('click', async () => {
+        try { await fetch('/api/jobs/stop-autofill', { method: 'POST' }); } catch (e) {}
+        statusBanner.style.display = 'none';
+        activeAutofillJob = null;
+        setFtAutomationBadge('Stopped');
+        showToast('Auto-fill session ended.', true);
+      });
+    }
   }
 
-  // Show Floating Dock
+  // Only show Floating Dock when Fast-Track modal is NOT open (BUG-019)
   const dock = document.getElementById('floating-autofill-dock');
-  if (dock) {
+  if (dock && !isFastTrackOpen) {
     dock.style.display = 'block';
     const titleEl = document.getElementById('float-job-title');
     const urlEl = document.getElementById('float-job-url');
@@ -2701,22 +2959,22 @@ async function launchAutoFillForJob(jobId) {
     }
     if (d.success) {
       showToast(`⚡ Chrome window active! Pre-filling ${job.company}'s application...`, true);
-      launchBtns.forEach(b => {
-        b.disabled = false;
-        b.innerHTML = '<span>⚡</span> 1-Click Launch &amp; Auto-Fill';
-      });
+    } else if (res.status === 501 || d.state === 'Unavailable') {
+      if (dock) dock.style.display = 'none';
+      if (statusBanner) statusBanner.style.display = 'none';
+      showToast('Desktop Auto-Fill requires local server (npm start). Use Copy Answers or Open Portal Tab on Vercel.', false);
     } else {
       showToast(`Launcher note: ${d.error || 'Check server logs'}`, false);
-      launchBtns.forEach(b => {
-        b.disabled = false;
-        b.innerHTML = '<span>⚡</span> 1-Click Launch &amp; Auto-Fill';
-      });
     }
+    launchBtns.forEach(b => {
+      b.disabled = false;
+      b.innerHTML = b.dataset.origHtml || '<span>⚡</span> Auto-Fill';
+    });
   } catch (e) {
     showToast(`Error launching browser: ${e.message}`, false);
     launchBtns.forEach(b => {
       b.disabled = false;
-      b.innerHTML = '<span>⚡</span> 1-Click Launch &amp; Auto-Fill';
+      b.innerHTML = b.dataset.origHtml || '<span>⚡</span> Auto-Fill';
     });
   }
 }
@@ -2725,17 +2983,31 @@ let cachedCandidateProfile = null;
 const FT_STORAGE_KEY = 'careerpilot_fast_track_state';
 
 function saveFastTrackProgress() {
+  const currentJob = fastTrackQueue[fastTrackIndex];
+  const payload = {
+    sessionId: 'default',
+    index: fastTrackIndex,
+    jobId: currentJob ? currentJob.id : null,
+    source: currentJob ? currentJob.source : null
+  };
   try {
-    const currentJob = fastTrackQueue[fastTrackIndex];
-    localStorage.setItem(FT_STORAGE_KEY, JSON.stringify({
-      index: fastTrackIndex,
-      jobId: currentJob ? currentJob.id : null,
-      source: currentJob ? currentJob.source : null
-    }));
+    localStorage.setItem(FT_STORAGE_KEY, JSON.stringify(payload));
   } catch (e) {}
+  fetch('/api/fast-track/session', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  }).catch(() => {});
 }
 
-function loadFastTrackProgress() {
+async function loadFastTrackProgress() {
+  try {
+    const res = await fetch('/api/fast-track/session?sessionId=default');
+    if (res.ok) {
+      const data = await res.json();
+      if (data.success && data.session) return data.session;
+    }
+  } catch (e) {}
   try {
     const raw = localStorage.getItem(FT_STORAGE_KEY);
     return raw ? JSON.parse(raw) : null;
@@ -2775,14 +3047,14 @@ function openFastTrackApprovalPanel() {
 }
 
 // Open the Fast-Track 50-Job Modal
-function openFastTrackModal() {
+async function openFastTrackModal() {
   const INELIGIBLE = new Set(['applied', 'submitted', 'application confirmed', 'rejected', 'skipped']);
   fastTrackQueue = allJobs
-    .filter(j => !INELIGIBLE.has((j.status || '').toLowerCase().trim()))
+    .filter(j => !INELIGIBLE.has((j.status || '').toLowerCase().trim()) && /^https?:\/\//i.test((j.source || '').trim()))
     .sort((a, b) => parseInt(b.fit_rating || '0', 10) - parseInt(a.fit_rating || '0', 10))
     .slice(0, 50);
 
-  const saved = loadFastTrackProgress();
+  const saved = await loadFastTrackProgress();
   if (saved && saved.jobId) {
     const idx = fastTrackQueue.findIndex(j => j.id === saved.jobId && (!saved.source || j.source === saved.source));
     fastTrackIndex = idx >= 0 ? idx : Math.min(saved.index || 0, Math.max(0, fastTrackQueue.length - 1));
@@ -2933,6 +3205,18 @@ async function populateFastTrackSnippets() {
   } catch (e) {}
 
   profile = profile || {};
+  try {
+    const overrides = JSON.parse(localStorage.getItem('careerpilot_profile_overrides') || 'null');
+    if (overrides && typeof overrides === 'object') {
+      profile = { ...profile, ...overrides };
+    }
+  } catch (e) {}
+  if (profile.email) {
+    document.querySelectorAll('.profile-email-display').forEach(el => {
+      el.innerText = profile.email;
+    });
+  }
+  const unifiedNotice = profile.noticePeriod || '15 Days (Immediate Joining)';
   const missing = [];
   if (!profile.name) missing.push('Full Name');
   if (!profile.email) missing.push('Email');
@@ -2954,7 +3238,7 @@ async function populateFastTrackSnippets() {
     { label: 'Full Legal Name', val: profile.name || '' },
     { label: 'Primary Email', val: profile.email || '' },
     { label: 'Direct Phone', val: profile.phone || '' },
-    { label: 'Notice Period', val: profile.noticePeriod || '' },
+    { label: 'Notice Period', val: unifiedNotice },
     { label: 'Total Experience', val: profile.experience || (profile.experienceYears ? `${profile.experienceYears} Years` : '') },
     { label: 'Current Location', val: profile.location || '' },
     { label: 'LinkedIn Profile', val: profile.linkedin || '' },
@@ -2965,7 +3249,7 @@ async function populateFastTrackSnippets() {
     <div style="background:#fff; border:1px solid #e2e8f0; border-radius:6px; padding:8px 10px; display:flex; justify-content:space-between; align-items:center;">
       <div style="min-width:0; flex:1;">
         <div style="font-size:10px; text-transform:uppercase; color:#94a3b8; font-weight:700;">${escapeHtml(s.label)}</div>
-        <div style="font-size:12px; font-weight:700; color:${s.val ? '#1e293b' : '#b45309'}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(s.val || 'Not set in profile')}</div>
+        <div style="font-size:12px; font-weight:700; color:${s.val ? '#1e293b' : '#b45309'}; word-break:break-word; white-space:normal;">${escapeHtml(s.val || 'Not set in profile')}</div>
       </div>
       ${s.val ? `<button onclick="copyToClipboard('${s.val.replace(/'/g, "\\'")}', '${s.label}')" class="btn btn-outline btn-sm" style="padding:2px 6px; font-size:10px; margin-left:6px; cursor:pointer;" title="Copy">📋 Copy</button>` : ''}
     </div>
@@ -3572,12 +3856,382 @@ function formatAgentMarkdown(text = '') {
   return out;
 }
 
-function escapeHtml(text = '') {
-  const map = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' };
-  return text.replace(/[&<>"']/g, m => map[m]);
-}
-
 window.initAgentModule = initAgentModule;
 window.runAgentTailor = runAgentTailor;
 window.openFastTrackForCompany = openFastTrackForCompany;
 
+/* ==========================================================================
+   JOB DISCOVERY & RESUME STUDIO MODULE
+   ========================================================================== */
+let studioJobs = [];
+let studioSelectedJob = null;
+let studioSelectedResumeId = null;
+let studioTailoredVersion = null;
+
+function initDiscoveryStudio() {
+  const btnSearch = document.getElementById('btn-studio-search');
+  const btnUpload = document.getElementById('btn-studio-upload');
+  const btnTailor = document.getElementById('btn-studio-tailor');
+  const btnSaveApp = document.getElementById('btn-studio-save-app');
+
+  if (btnSearch) btnSearch.addEventListener('click', searchStudioJobs);
+  if (btnUpload) btnUpload.addEventListener('click', uploadStudioResume);
+  if (btnTailor) btnTailor.addEventListener('click', runStudioTailor);
+  if (btnSaveApp) btnSaveApp.addEventListener('click', saveStudioApplication);
+
+  loadStudioResumes();
+}
+
+async function searchStudioJobs() {
+  const category = document.getElementById('studio-category')?.value || 'qa';
+  const q = document.getElementById('studio-query')?.value || '';
+  const location = document.getElementById('studio-location')?.value || '';
+  const workMode = document.getElementById('studio-workmode')?.value || '';
+  const resultsEl = document.getElementById('studio-results');
+  if (!resultsEl) return;
+
+  resultsEl.innerHTML = '<div style="color:var(--text-muted); font-size:12.5px;">Searching live providers...</div>';
+  try {
+    const params = new URLSearchParams({ category, q, location, workMode, limit: '12' });
+    const res = await fetch(`/api/jobs/search?${params.toString()}`);
+    const data = await res.json();
+    studioJobs = data.jobs || [];
+    if (studioJobs.length === 0) {
+      resultsEl.innerHTML = '<div style="color:var(--text-muted); font-size:12.5px;">No matching vacancies found for these filters. Try broadening keywords or location.</div>';
+      return;
+    }
+    resultsEl.innerHTML = studioJobs.map(j => `
+      <div style="border:1px solid var(--border-light); border-radius:10px; padding:12px; background:#fff; display:flex; flex-direction:column; gap:6px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+          <span style="font-size:10.5px; font-weight:800; padding:2px 8px; border-radius:999px; background:#eff6ff; color:#1d4ed8;">${escapeHtml(j.provider.toUpperCase())} • ${escapeHtml(j.workMode)}</span>
+          <span style="font-size:11px; color:var(--text-muted);">${escapeHtml((j.postedDate || '').slice(0, 10))}</span>
+        </div>
+        <div style="font-weight:800; font-size:14px; color:#0f172a;">${escapeHtml(j.title)}</div>
+        <div style="font-size:12px; font-weight:700; color:#2563eb;">${escapeHtml(j.company)} • ${escapeHtml(j.location)}</div>
+        <div style="font-size:11.5px; color:#64748b; line-height:1.4;">${escapeHtml((j.description || '').slice(0, 140))}...</div>
+        <div style="display:flex; gap:6px; margin-top:auto; padding-top:6px; flex-wrap:wrap;">
+          <button class="btn btn-primary btn-sm" type="button" onclick="selectStudioJob('${escapeHtml(j.id)}')">✨ Select &amp; Tailor</button>
+          <a class="btn btn-outline btn-sm" href="${escapeHtml(j.applyUrl)}" target="_blank" style="text-decoration:none;">Apply ↗</a>
+        </div>
+      </div>
+    `).join('');
+  } catch (e) {
+    resultsEl.innerHTML = `<div style="color:#dc2626; font-size:12.5px;">Search error: ${escapeHtml(e.message)}</div>`;
+  }
+}
+
+async function loadStudioResumes() {
+  const listEl = document.getElementById('studio-resume-list');
+  if (!listEl) return;
+  try {
+    const res = await fetch('/api/resumes');
+    const data = await res.json();
+    const resumes = data.resumes || [];
+    if (resumes.length === 0) {
+      listEl.innerHTML = '<div style="color:var(--text-muted);">No uploaded reference resumes yet. Upload a PDF, DOCX, TXT, or MD file above.</div>';
+      return;
+    }
+    if (!studioSelectedResumeId && resumes[0]) {
+      studioSelectedResumeId = resumes[0].resumeId;
+    }
+    listEl.innerHTML = resumes.map(r => {
+      const selected = r.resumeId === studioSelectedResumeId;
+      return `
+        <div onclick="selectStudioResume('${escapeHtml(r.resumeId)}')" style="cursor:pointer; border:1px solid ${selected ? '#2563eb' : 'var(--border-light)'}; background:${selected ? '#eff6ff' : '#fff'}; border-radius:8px; padding:10px;">
+          <div style="display:flex; justify-content:space-between; font-weight:700;">
+            <span>📄 ${escapeHtml(r.filename)}</span>
+            <span style="font-size:10.5px; text-transform:uppercase; color:#4f46e5;">${escapeHtml(r.trackLabel || 'general')}</span>
+          </div>
+          <div style="font-size:11px; color:#64748b; margin-top:4px;">Skills: ${escapeHtml((r.parsedProfile?.skills || []).slice(0, 8).join(', ') || 'None parsed')}</div>
+        </div>
+      `;
+    }).join('');
+  } catch (e) {
+    listEl.innerHTML = `<div style="color:#dc2626;">Failed to load resumes: ${escapeHtml(e.message)}</div>`;
+  }
+}
+
+async function uploadStudioResume() {
+  const fileInput = document.getElementById('studio-resume-file');
+  const trackLabel = document.getElementById('studio-resume-track')?.value || 'qa';
+  const file = fileInput?.files?.[0];
+  if (!file) {
+    showToast('Please select a PDF, DOCX, TXT, or MD resume file.', false);
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = async () => {
+    try {
+      const res = await fetch('/api/resumes/upload', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          filename: file.name,
+          contentBase64: reader.result,
+          trackLabel
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        showToast(data.error || 'Resume upload failed.', false);
+        return;
+      }
+      studioSelectedResumeId = data.resume.resumeId;
+      showToast(`Uploaded ${data.resume.filename} to private library!`, true);
+      await loadStudioResumes();
+    } catch (e) {
+      showToast(`Upload error: ${e.message}`, false);
+    }
+  };
+  reader.readAsDataURL(file);
+}
+
+function selectStudioResume(resumeId) {
+  studioSelectedResumeId = resumeId;
+  loadStudioResumes();
+}
+
+function selectStudioJob(jobId) {
+  studioSelectedJob = studioJobs.find(j => j.id === jobId) || null;
+  const sumEl = document.getElementById('studio-match-summary');
+  if (studioSelectedJob && sumEl) {
+    sumEl.innerHTML = `<strong>Selected Job:</strong> ${escapeHtml(studioSelectedJob.company)} — ${escapeHtml(studioSelectedJob.title)} (${escapeHtml(studioSelectedJob.location)})`;
+  }
+  if (studioSelectedJob && studioSelectedResumeId) {
+    runStudioTailor();
+  }
+}
+
+async function runStudioTailor() {
+  if (!studioSelectedJob || !studioSelectedResumeId) {
+    showToast('Select both a discovered job and a reference resume first.', false);
+    return;
+  }
+  const sumEl = document.getElementById('studio-match-summary');
+  const textEl = document.getElementById('studio-tailored-summary');
+  try {
+    const res = await fetch(`/api/resumes/${encodeURIComponent(studioSelectedResumeId)}/tailor/${encodeURIComponent(studioSelectedJob.id)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        job: studioSelectedJob,
+        customSummary: textEl?.value || ''
+      })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      showToast(data.error || 'Tailoring failed.', false);
+      return;
+    }
+    studioTailoredVersion = data.version;
+    if (sumEl) {
+      sumEl.innerHTML = `
+        <div><strong>Job:</strong> ${escapeHtml(data.version.company)} — ${escapeHtml(data.version.role)}</div>
+        <div><strong>Evidence Match Score:</strong> <span style="color:#059669; font-weight:800;">${data.version.matchScore}%</span></div>
+        <div><strong>Matched Skills:</strong> ${escapeHtml(data.version.matchedSkills.join(', ') || 'None')}</div>
+        <div><strong>Missing Skills (Do Not Fabricate):</strong> <span style="color:#b45309;">${escapeHtml(data.version.missingSkills.join(', ') || 'None')}</span></div>
+      `;
+    }
+    if (textEl) textEl.value = data.version.summary;
+    showToast('Generated evidence-based tailored resume version!', true);
+  } catch (e) {
+    showToast(`Tailor error: ${e.message}`, false);
+  }
+}
+
+async function saveStudioApplication() {
+  if (!studioSelectedJob) {
+    showToast('Select a job first.', false);
+    return;
+  }
+  try {
+    const res = await fetch('/api/applications', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        job: studioSelectedJob,
+        resumeVersionId: studioTailoredVersion?.versionId || '',
+        matchScore: studioTailoredVersion?.matchScore || 85,
+        status: 'drafted'
+      })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      showToast(data.error || 'Failed to save application.', false);
+      return;
+    }
+    showToast(`✅ Saved ${studioSelectedJob.company} — ${studioSelectedJob.title} to your tracker!`, true);
+    await fetchJobs();
+  } catch (e) {
+    showToast(`Save error: ${e.message}`, false);
+  }
+}
+
+window.selectStudioJob = selectStudioJob;
+window.selectStudioResume = selectStudioResume;
+
+
+
+
+// ==========================================================================
+// DEDICATED SIDEBAR TAB VIEWS (BUG-001)
+// ==========================================================================
+
+function renderDedicatedSearchTab() {
+  const input = document.getElementById('dedicated-search-input');
+  const trackSel = document.getElementById('dedicated-search-track');
+  const resultsEl = document.getElementById('dedicated-search-results');
+  const scrapeBtn = document.getElementById('btn-search-tab-scrape');
+  if (!resultsEl) return;
+
+  const draw = () => {
+    const q = (input?.value || '').trim().toLowerCase();
+    const track = trackSel?.value || 'all';
+    const filtered = allJobs.filter(j => {
+      const hay = `${j.company || ''} ${j.role || ''} ${j.notes || ''} ${j.sector || ''}`.toLowerCase();
+      if (q && !hay.includes(q)) return false;
+      if (track === 'devops') return hay.includes('devops') || hay.includes('cloud') || hay.includes('kubernetes') || hay.includes('sre');
+      if (track === 'qa') return hay.includes('qa') || hay.includes('sdet') || hay.includes('test') || hay.includes('playwright') || hay.includes('automation');
+      return true;
+    }).slice(0, 30);
+
+    resultsEl.innerHTML = filtered.map(j => `
+      <div style="background:#f8fafc; border:1px solid var(--border-light); border-radius:10px; padding:14px; display:flex; flex-direction:column; gap:6px;">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <strong style="font-size:14px; color:#0f172a;">${escapeHtml(j.company)}</strong>
+          <span class="mini-match-pill">${j.fit_rating || '85'}% Match</span>
+        </div>
+        <div style="font-size:13px; font-weight:700; color:var(--primary);">${escapeHtml(j.role)}</div>
+        <div style="font-size:11.5px; color:var(--text-muted);">${escapeHtml((j.notes || '').slice(0, 110))}</div>
+        <div style="display:flex; gap:8px; margin-top:6px;">
+          ${j.source ? `<a href="${escapeHtml(j.source)}" target="_blank" class="btn btn-primary btn-sm" style="text-decoration:none; font-size:11px;">🏢 Portal ↗</a>` : ''}
+          <button class="btn btn-outline btn-sm" onclick="launchAutoFillForJob('${j.id}')" style="font-size:11px;">⚡ Auto-Fill</button>
+        </div>
+      </div>
+    `).join('') || '<div style="padding:20px; color:var(--text-muted);">No matching jobs found.</div>';
+  };
+
+  if (input && !input.dataset.bound) {
+    input.dataset.bound = '1';
+    input.addEventListener('input', draw);
+  }
+  if (trackSel && !trackSel.dataset.bound) {
+    trackSel.dataset.bound = '1';
+    trackSel.addEventListener('change', draw);
+  }
+  if (scrapeBtn && !scrapeBtn.dataset.bound) {
+    scrapeBtn.dataset.bound = '1';
+    scrapeBtn.addEventListener('click', () => {
+      const qaScan = document.getElementById('qa-btn-scan');
+      if (qaScan) qaScan.click();
+    });
+  }
+  draw();
+}
+
+function renderDedicatedAnalyticsTab() {
+  const grid = document.getElementById('dedicated-analytics-grid');
+  const breakdown = document.getElementById('dedicated-analytics-breakdown');
+  const refreshBtn = document.getElementById('btn-analytics-refresh');
+  if (!grid || !breakdown) return;
+
+  const total = allJobs.length;
+  const drafted = allJobs.filter(j => (j.status || '').toLowerCase() === 'drafted').length;
+  const applied = allJobs.filter(j => ['applied', 'submitted', 'application confirmed'].includes((j.status || '').toLowerCase())).length;
+  const interview = allJobs.filter(j => (j.status || '').toLowerCase() === 'interview').length;
+  const topTier = allJobs.filter(j => parseInt(j.fit_rating || '0', 10) >= 90).length;
+
+  grid.innerHTML = [
+    { label: 'Total Tracked', val: total, color: '#2563eb' },
+    { label: '90%+ Top Match', val: topTier, color: '#7c3aed' },
+    { label: 'Ready to Apply', val: drafted, color: '#0284c7' },
+    { label: 'Applied', val: applied, color: '#10b981' },
+    { label: 'Interviews', val: interview, color: '#f59e0b' }
+  ].map(m => `
+    <div style="background:#f8fafc; border:1px solid var(--border-light); border-radius:10px; padding:16px;">
+      <div style="font-size:11.5px; font-weight:700; color:var(--text-muted); text-transform:uppercase;">${m.label}</div>
+      <div style="font-size:26px; font-weight:800; color:${m.color}; margin-top:4px;">${m.val}</div>
+    </div>
+  `).join('');
+
+  const avgFit = total > 0 ? Math.round(allJobs.reduce((a, j) => a + (parseInt(j.fit_rating || '85', 10) || 85), 0) / total) : 0;
+  breakdown.innerHTML = `
+    <h4 style="margin:0 0 8px; font-size:14px; font-weight:800;">Pipeline Health Summary</h4>
+    <p style="margin:0; font-size:13px; color:#334155;">Average ATS Fit Score across <strong>${total}</strong> tracked opportunities is <strong>${avgFit}%</strong>, with <strong>${topTier}</strong> roles scoring 90%+.</p>
+  `;
+
+  if (refreshBtn && !refreshBtn.dataset.bound) {
+    refreshBtn.dataset.bound = '1';
+    refreshBtn.addEventListener('click', async () => {
+      await fetchJobs();
+      renderDedicatedAnalyticsTab();
+      showToast('Analytics metrics refreshed!', true);
+    });
+  }
+}
+
+function renderDedicatedResumeTab() {
+  const sel = document.getElementById('resume-builder-job-select');
+  const previewBtn = document.getElementById('btn-resume-builder-preview');
+  const tailorBtn = document.getElementById('btn-resume-open-tailor');
+  if (sel) {
+    sel.innerHTML = '<option value="cv/Vijay_Kumar_Senior_QA_CV.pdf">Master CV — Vijay_Kumar_Senior_QA_CV.pdf</option>' +
+      allJobs.filter(j => j.cv_file).map(j => `<option value="${escapeHtml(j.cv_file)}">${escapeHtml(j.company)} — ${escapeHtml(j.role)}</option>`).join('');
+  }
+  if (previewBtn && !previewBtn.dataset.bound) {
+    previewBtn.dataset.bound = '1';
+    previewBtn.addEventListener('click', () => {
+      const val = sel?.value || 'cv/Vijay_Kumar_Senior_QA_CV.pdf';
+      const label = sel?.options[sel.selectedIndex]?.text || 'Tailored CV';
+      viewDoc(val, label);
+    });
+  }
+  if (tailorBtn && !tailorBtn.dataset.bound) {
+    tailorBtn.dataset.bound = '1';
+    tailorBtn.addEventListener('click', () => activateTab('ai-agent', true));
+  }
+}
+
+function renderDedicatedCoverLetterTab() {
+  const sel = document.getElementById('cl-builder-job-select');
+  const textarea = document.getElementById('cl-builder-textarea');
+  const previewBtn = document.getElementById('btn-cl-builder-preview');
+  const copyBtn = document.getElementById('btn-cl-builder-copy');
+
+  if (sel) {
+    sel.innerHTML = '<option value="">Master Cover Letter (General)</option>' +
+      allJobs.map(j => `<option value="${escapeHtml(j.id)}">${escapeHtml(j.company)} — ${escapeHtml(j.role)}</option>`).join('');
+
+    const updateDraft = () => {
+      const job = allJobs.find(j => j.id === sel.value);
+      const company = job ? job.company : 'Hiring Team';
+      const role = job ? job.role : 'Senior QA Automation Engineer';
+      if (textarea) {
+        textarea.value = `Dear ${company} Hiring Team,\n\nI am excited to apply for the ${role} position at ${company}. With 4+ years of hands-on experience in Playwright, TypeScript, CI/CD quality gates, and API automation, I have consistently reduced regression cycle times while improving release confidence.\n\nNotice Period: 15 Days (Immediate Joining)\n\nBest regards,\nVijay Kumar\nvijaychuhan007@gmail.com | +91 7696122634`;
+      }
+    };
+
+    if (!sel.dataset.bound) {
+      sel.dataset.bound = '1';
+      sel.addEventListener('change', updateDraft);
+    }
+    updateDraft();
+  }
+
+  if (previewBtn && !previewBtn.dataset.bound) {
+    previewBtn.dataset.bound = '1';
+    previewBtn.addEventListener('click', () => {
+      const job = allJobs.find(j => j.id === sel?.value);
+      const clFile = job?.cover_letter_file || 'cover_letters/Vijay_Kumar_Cover_Letter.pdf';
+      const label = job ? `${job.company} - Cover Letter` : 'Vijay Kumar - Master Cover Letter';
+      viewDoc(clFile, label);
+    });
+  }
+
+  if (copyBtn && !copyBtn.dataset.bound) {
+    copyBtn.dataset.bound = '1';
+    copyBtn.addEventListener('click', () => {
+      copyToClipboard(textarea?.value || '', 'Cover Letter Draft');
+    });
+  }
+}

@@ -152,6 +152,26 @@ body {
   box-shadow: 0 4px 14px rgba(37, 99, 235, 0.35);
 }
 
+#nav-btn-ai-agent:not(.active) {
+  background: linear-gradient(90deg, rgba(236, 72, 153, 0.15), rgba(139, 92, 246, 0.15));
+  border: 1px solid rgba(236, 72, 153, 0.35);
+}
+
+#nav-btn-ai-toolkit:not(.active) {
+  background: linear-gradient(90deg, rgba(56, 189, 248, 0.15), rgba(139, 92, 246, 0.15));
+  border: 1px solid rgba(56, 189, 248, 0.35);
+}
+
+.compare-header-bar .btn-outline {
+  background: rgba(255, 255, 255, 0.14) !important;
+  color: #ffffff !important;
+  border-color: rgba(255, 255, 255, 0.38) !important;
+}
+
+.compare-header-bar .btn-outline:hover {
+  background: rgba(255, 255, 255, 0.24) !important;
+}
+
 .nav-btn.active .icon {
   opacity: 1;
 }
@@ -863,10 +883,11 @@ body {
 /* 5-Column Mini Kanban */
 .mini-kanban-row {
   display: grid;
-  grid-template-columns: repeat(5, minmax(170px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(5, minmax(150px, 1fr));
+  gap: 10px;
   overflow-x: auto;
-  padding-bottom: 8px;
+  padding-bottom: 10px;
+  padding-right: 12px;
 }
 
 @media (max-width: 1250px) {
@@ -1242,25 +1263,11 @@ body {
 }
 .data-table tr:hover td { background: #f8fafc; }
 
-/* Sticky Action Column so it is ALWAYS visible and never cut off */
-.data-table th:last-child {
-  position: sticky;
-  right: 0;
-  background: #f1f5f9;
-  z-index: 3;
-  box-shadow: -4px 0 8px rgba(0, 0, 0, 0.05);
-  min-width: 330px;
-}
+/* Action column with clean horizontal scroll and no overlap over Status */
+.data-table th:last-child,
 .data-table td:last-child {
-  position: sticky;
-  right: 0;
-  background: #fff;
-  z-index: 2;
-  box-shadow: -4px 0 8px rgba(0, 0, 0, 0.05);
-  min-width: 330px;
-}
-.data-table tr:hover td:last-child {
-  background: #f8fafc;
+  min-width: 320px;
+  white-space: nowrap;
 }
 
 /* Status tags */
@@ -1363,14 +1370,14 @@ body {
    ========================================================================== */
 .toolkit-subnav {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   background: #ffffff;
   padding: 6px;
-  border-radius: var(--radius-full);
+  border-radius: 16px;
   border: 1px solid var(--border-light);
   box-shadow: var(--shadow-sm);
   margin-bottom: 20px;
-  overflow-x: auto;
 }
 
 .toolkit-nav-btn {
@@ -1912,9 +1919,9 @@ body {
 /* App Toast Notification */
 #app-toast {
   position: fixed;
-  top: 24px;
-  right: 28px;
-  z-index: 9999;
+  top: 76px;
+  right: 24px;
+  z-index: 10060;
   background: #0f172a;
   color: #fff;
   border: 1px solid rgba(56, 189, 248, 0.4);
