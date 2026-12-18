@@ -4,6 +4,7 @@ import {
   authenticateRequest,
   buildSessionCookie,
   clearSessionCookie,
+  getOrCreateOpenWorkspace,
   hashPassword,
   signSessionToken,
   verifyPassword
@@ -334,23 +335,25 @@ export async function handleV2Routes(req, res, parsedUrl, parseJsonBody) {
     }
 
     if (req.method === 'GET' && pathname === '/api/auth/me') {
-      const session = authenticateRequest(req);
-      if (!session) {
-        return sendJson(res, 401, { success: false, authenticated: false, error: 'Not authenticated' });
-      }
-      const user = await findUserById(session.userId);
-      const profile = await getUserProfile(session.userId);
-      return sendJson(res, 200, {
-        success: true,
-        authenticated: true,
-        user: {
-          userId: session.userId,
-          name: user?.name || session.name || 'User',
-          email: user?.email || session.email || '',
-          isDemo: Boolean(user?.isDemo || session.isDemo)
+      const { user, setCookie } = getOrCreateOpenWorkspace(req);
+      const dbUser = await findUserById(user.userId);
+      const profile = await getUserProfile(user.userId);
+      return sendJson(
+        res,
+        200,
+        {
+          success: true,
+          authenticated: true,
+          user: {
+            userId: user.userId,
+            name: dbUser?.name || profile?.fullName || user.name || 'Guest',
+            email: dbUser?.email || profile?.email || user.email || '',
+            isDemo: Boolean(dbUser?.isDemo || user.isDemo)
+          },
+          onboarding: profile?.onboarding || { step: 1, completed: false, skipped: false }
         },
-        onboarding: profile?.onboarding || { step: 1, completed: false, skipped: false }
-      });
+        setCookie ? { 'Set-Cookie': setCookie } : {}
+      );
     }
 
     // ------------------------------------------
@@ -372,15 +375,15 @@ export async function handleV2Routes(req, res, parsedUrl, parseJsonBody) {
     }
 
     // ------------------------------------------
-    // PROTECTED /api/v2/* ROUTES (STRICT AUTH)
+    // OPEN WORKSPACE /api/v2/* ROUTES (NO SIGN-UP REQUIRED)
     // ------------------------------------------
     if (!pathname.startsWith('/api/v2/')) {
       return false; // Not a v2 route
     }
 
-    const user = authenticateRequest(req);
-    if (!user) {
-      return sendJson(res, 401, { success: false, error: 'Authentication required. Please sign in.' });
+    const { user, setCookie } = getOrCreateOpenWorkspace(req);
+    if (setCookie) {
+      res.setHeader('Set-Cookie', setCookie);
     }
     const userId = user.userId;
 

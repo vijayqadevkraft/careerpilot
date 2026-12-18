@@ -13,55 +13,6 @@
   <!-- Toast Notification Container -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <!-- Auth / Welcome Gate (Shown when unauthenticated) -->
-  <div id="auth-screen" class="auth-screen" style="display:none;">
-    <div class="auth-card">
-      <div class="auth-brand">
-        <div class="brand-mark">CP</div>
-        <div>
-          <h1>Welcome to CareerPilot</h1>
-          <p>Find relevant jobs, create tailored applications and manage your job search in one place.</p>
-        </div>
-      </div>
-
-      <div class="workflow-strip">
-        <div class="wf-step"><span>1</span> Find Jobs</div>
-        <div class="wf-arrow">→</div>
-        <div class="wf-step"><span>2</span> Tailor CV</div>
-        <div class="wf-arrow">→</div>
-        <div class="wf-step"><span>3</span> Cover Letter</div>
-        <div class="wf-arrow">→</div>
-        <div class="wf-step"><span>4</span> Apply & Track</div>
-      </div>
-
-      <div class="auth-tabs">
-        <button type="button" class="auth-tab active" id="tab-login">Sign In</button>
-        <button type="button" class="auth-tab" id="tab-register">Create Account</button>
-      </div>
-
-      <form id="auth-form" class="auth-form">
-        <div id="auth-name-group" class="form-group" style="display:none;">
-          <label for="auth-name">Full Name</label>
-          <input type="text" id="auth-name" placeholder="e.g. Alex Sharma" autocomplete="name">
-        </div>
-        <div class="form-group">
-          <label for="auth-email">Email Address</label>
-          <input type="email" id="auth-email" placeholder="you@example.com" required autocomplete="email">
-        </div>
-        <div class="form-group">
-          <label for="auth-password">Password</label>
-          <input type="password" id="auth-password" placeholder="Minimum 6 characters" required autocomplete="current-password">
-        </div>
-        <div id="auth-error" class="inline-error" style="display:none;"></div>
-        <button type="submit" class="btn btn-primary btn-full" id="auth-submit-btn">Sign In</button>
-      </form>
-
-      <div class="auth-divider"><span>or</span></div>
-      <button type="button" class="btn btn-outline btn-full" id="btn-explore-demo">Explore Demo Workspace</button>
-      <p class="auth-footnote">Your master resume and generated documents remain private to your account.</p>
-    </div>
-  </div>
-
   <!-- Guided 5-Screen Onboarding Overlay -->
   <div id="onboarding-screen" class="onboarding-screen" style="display:none;">
     <div class="onboarding-card">
@@ -191,8 +142,6 @@
               <button type="button" class="menu-item" data-nav="my-profile">My Profile</button>
               <button type="button" class="menu-item" data-nav="settings">Settings</button>
               <button type="button" class="menu-item" id="btn-resume-onboarding">Resume Onboarding</button>
-              <div class="menu-divider"></div>
-              <button type="button" class="menu-item danger" id="btn-logout">Sign Out</button>
             </div>
           </div>
         </div>

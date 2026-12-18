@@ -26,17 +26,16 @@ async function apiJson(path, options = {}) {
   return { status: res.status, headers: res.headers, data };
 }
 
-test('Private /api/v2/* routes enforce 401 when unauthenticated even without CAREERPILOT_API_TOKEN', async () => {
-  const prev = process.env.CAREERPILOT_API_TOKEN;
-  delete process.env.CAREERPILOT_API_TOKEN;
-  try {
-    const res = await apiJson('/api/v2/profile');
-    assert.equal(res.status, 401);
-    const dash = await apiJson('/api/v2/dashboard');
-    assert.equal(dash.status, 401);
-  } finally {
-    if (prev !== undefined) process.env.CAREERPILOT_API_TOKEN = prev;
-  }
+test('Open workspace /api/auth/me and /api/v2/* work without sign-in and assign isolated session cookie', async () => {
+  const me = await apiJson('/api/auth/me');
+  assert.equal(me.status, 200);
+  assert.equal(me.data.authenticated, true);
+  assert.ok(me.data.user?.userId);
+  assert.ok(me.headers.get('set-cookie')?.includes('cp_session='));
+
+  const prof = await apiJson('/api/v2/profile');
+  assert.equal(prof.status, 200);
+  assert.ok(prof.data.profile);
 });
 
 test('Full v2 journey: register, isolate users, upload resume, import job, generate CV/CL PDF, apply & track', async () => {

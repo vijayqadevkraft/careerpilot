@@ -87,15 +87,9 @@ async function init() {
     const me = await api('/api/auth/me');
     state.user = me.user;
     await loadUserWorkspace();
-  } catch {
-    showAuthScreen();
+  } catch (err) {
+    toast(err.message || 'Failed to initialize workspace.', 'error');
   }
-}
-
-function showAuthScreen() {
-  document.getElementById('auth-screen').style.display = 'flex';
-  document.getElementById('onboarding-screen').style.display = 'none';
-  document.getElementById('app-shell').style.display = 'none';
 }
 
 async function loadUserWorkspace() {
@@ -129,7 +123,6 @@ function updateUserHeader() {
 }
 
 function showAppShell() {
-  document.getElementById('auth-screen').style.display = 'none';
   document.getElementById('onboarding-screen').style.display = 'none';
   document.getElementById('app-shell').style.display = 'flex';
   updateUserHeader();
@@ -140,7 +133,6 @@ function showAppShell() {
 // GUIDED 5-SCREEN ONBOARDING
 // ==========================================
 function showOnboarding() {
-  document.getElementById('auth-screen').style.display = 'none';
   document.getElementById('app-shell').style.display = 'none';
   document.getElementById('onboarding-screen').style.display = 'flex';
   renderOnboardingStep();
@@ -1374,42 +1366,6 @@ async function handleDemoLogin() {
 }
 
 function bindGlobalEvents() {
-  document.getElementById('tab-login').onclick = () => {
-    state.authMode = 'login';
-    document.getElementById('tab-login').classList.add('active');
-    document.getElementById('tab-register').classList.remove('active');
-    document.getElementById('auth-name-group').style.display = 'none';
-    document.getElementById('auth-submit-btn').textContent = 'Sign In';
-  };
-  document.getElementById('tab-register').onclick = () => {
-    state.authMode = 'register';
-    document.getElementById('tab-register').classList.add('active');
-    document.getElementById('tab-login').classList.remove('active');
-    document.getElementById('auth-name-group').style.display = 'block';
-    document.getElementById('auth-submit-btn').textContent = 'Create Account';
-  };
-
-  document.getElementById('auth-form').onsubmit = async e => {
-    e.preventDefault();
-    const errEl = document.getElementById('auth-error');
-    errEl.style.display = 'none';
-    try {
-      const endpoint = state.authMode === 'register' ? '/api/auth/register' : '/api/auth/login';
-      const payload = {
-        name: document.getElementById('auth-name').value.trim(),
-        email: document.getElementById('auth-email').value.trim(),
-        password: document.getElementById('auth-password').value
-      };
-      const res = await api(endpoint, { method: 'POST', body: JSON.stringify(payload) });
-      state.user = res.user;
-      await loadUserWorkspace();
-    } catch (err) {
-      errEl.textContent = err.message;
-      errEl.style.display = 'block';
-    }
-  };
-
-  document.getElementById('btn-explore-demo').onclick = handleDemoLogin;
   document.getElementById('btn-ob-skip-all').onclick = async () => {
     await saveProfilePatch({ onboarding: { step: state.obStep, completed: false, skipped: true } });
     showAppShell();
@@ -1466,12 +1422,6 @@ function bindGlobalEvents() {
     document.getElementById('user-menu').style.display = 'none';
     state.obStep = 1;
     showOnboarding();
-  };
-  document.getElementById('btn-logout').onclick = async () => {
-    await api('/api/auth/logout', { method: 'POST', body: '{}' }).catch(() => {});
-    state.user = null;
-    state.profile = null;
-    showAuthScreen();
   };
 
   document.getElementById('btn-modal-close').onclick = closeModal;

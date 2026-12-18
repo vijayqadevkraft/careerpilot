@@ -119,6 +119,21 @@ export function extractAuthToken(req) {
   return cookies[SESSION_COOKIE_NAME] || null;
 }
 
+export function getOrCreateOpenWorkspace(req) {
+  const existing = authenticateRequest(req);
+  if (existing) {
+    return { user: existing, setCookie: null };
+  }
+  const guestUser = {
+    userId: `usr_open_${crypto.randomBytes(8).toString('hex')}`,
+    email: '',
+    name: 'Guest',
+    isDemo: false
+  };
+  const token = signSessionToken(guestUser);
+  return { user: guestUser, setCookie: buildSessionCookie(token) };
+}
+
 export function authenticateRequest(req) {
   const token = extractAuthToken(req);
   if (token) {
