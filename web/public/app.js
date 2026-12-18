@@ -947,18 +947,39 @@ async function renderMyResume() {
       </div>
     `;
 
+    async function extractPdfTextClientSide(file) {
+      try {
+        const pdfjs = await import('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.4.168/pdf.min.mjs');
+        pdfjs.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.4.168/pdf.worker.min.mjs';
+        const data = new Uint8Array(await file.arrayBuffer());
+        const doc = await pdfjs.getDocument({ data }).promise;
+        const pages = [];
+        for (let i = 1; i <= doc.numPages; i++) {
+          const page = await doc.getPage(i);
+          const content = await page.getTextContent();
+          const line = content.items.map(it => it.str || '').join(' ').replace(/\s+/g, ' ').trim();
+          if (line) pages.push(line);
+        }
+        return pages.join('\n\n').trim();
+      } catch {
+        return '';
+      }
+    }
+
     document.getElementById('mr-upload-btn').onclick = async () => {
       const file = document.getElementById('mr-file').files?.[0];
       if (!file) return toast('Select a file first.', 'error');
       try {
         const contentBase64 = await readFileAsBase64(file);
+        const textContent = file.name.toLowerCase().endsWith('.pdf') ? await extractPdfTextClientSide(file) : '';
         const upRes = await api('/api/v2/resumes/upload', {
           method: 'POST',
           body: JSON.stringify({
             fileName: file.name,
             mimeType: file.type,
             label: document.getElementById('mr-label').value.trim() || file.name,
-            contentBase64
+            contentBase64,
+            textContent
           })
         });
         if (!upRes.resume?.extractedText) {
