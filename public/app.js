@@ -940,8 +940,15 @@ async function renderMyResume() {
                 <button type="button" class="btn btn-danger btn-sm" data-del-res="${esc(r.resumeId)}">Delete</button>
               </div>
             </div>
-            <div style="font-size:12.5px; color:var(--text-muted); margin-bottom:6px;"><strong>Skills:</strong> ${esc((r.skills || []).join(', ') || 'None detected')}</div>
-            <div style="font-size:12.5px; color:var(--text-dim); background:var(--bg-subtle); padding:10px; border-radius:8px; max-height:140px; overflow-y:auto; white-space:pre-wrap;">${esc(r.extractedText || '')}</div>
+            <div style="font-size:12.5px; color:var(--text-muted); margin-bottom:8px; display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
+              <strong>Skills:</strong>
+              ${(r.skills || []).length
+                ? (r.skills || []).map(s => `<span class="badge badge-slate">${esc(s)}</span>`).join('')
+                : '<span style="color:var(--text-dim);">None detected yet</span>'}
+            </div>
+            ${r.extractedText
+              ? `<div style="font-size:12.5px; color:var(--text-dim); background:var(--bg-subtle); padding:10px; border-radius:8px; max-height:140px; overflow-y:auto; white-space:pre-wrap;">${esc(r.extractedText)}</div>`
+              : `<div style="font-size:12.5px; color:#92400e; background:#fffbeb; border:1px solid #fde68a; padding:10px 12px; border-radius:8px;">No selectable text was found in this file (image or scanned PDF). Click <strong>Edit Extracted Info</strong> to paste your resume text, or upload a text-based PDF, DOCX, or TXT.</div>`}
           </div>
         `).join('')}
       </div>
@@ -967,8 +974,12 @@ async function renderMyResume() {
     }
 
     document.getElementById('mr-upload-btn').onclick = async () => {
+      const btn = document.getElementById('mr-upload-btn');
       const file = document.getElementById('mr-file').files?.[0];
       if (!file) return toast('Select a file first.', 'error');
+      const origLabel = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Extracting & Uploading...';
       try {
         const contentBase64 = await readFileAsBase64(file);
         const textContent = file.name.toLowerCase().endsWith('.pdf') ? await extractPdfTextClientSide(file) : '';
@@ -990,6 +1001,9 @@ async function renderMyResume() {
         renderMyResume();
       } catch (err) {
         toast(err.message, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = origLabel;
       }
     };
 
