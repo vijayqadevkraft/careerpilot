@@ -5,7 +5,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { startScheduler, getSchedulerState, executeScheduledRun, stopScheduler } from '../tools/scheduler.js';
-import { 
+import { handleV2Routes } from './v2-routes.js';
+import {
   getAllJobs, 
   getJobById, 
   updateJobStatus, 
@@ -164,7 +165,7 @@ export async function handleRequest(req, res) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
   }
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-CareerPilot-Token');
 
   if (req.method === 'OPTIONS') {
@@ -179,10 +180,16 @@ export async function handleRequest(req, res) {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({
       status: 'ok',
-      database: isMongoConfigured() ? 'mongodb' : 'csv',
-      authEnabled: Boolean((process.env.CAREERPILOT_API_TOKEN || '').trim()),
+      database: isMongoConfigured() ? 'mongodb' : (process.env.VERCEL === '1' || process.env.NODE_ENV === 'production' ? 'unconfigured' : 'local-dev'),
+      authEnabled: true,
       timestamp: new Date().toISOString()
     }));
+  }
+
+  // CareerPilot v2 Auth, Cron & User-Scoped APIs
+  if (pathname.startsWith('/api/auth/') || pathname.startsWith('/api/v2/') || pathname === '/api/cron/discover') {
+    const handled = await handleV2Routes(req, res, parsedUrl, parseJsonBody);
+    if (handled !== false) return;
   }
 
   // Enforce API token authorization across all remaining /api/* routes when CAREERPILOT_API_TOKEN is configured

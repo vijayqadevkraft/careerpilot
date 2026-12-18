@@ -216,13 +216,17 @@ export function extractResumeText(ext, buffer, textContent = '') {
   return buffer.toString('utf8');
 }
 
-export function extractResumeProfile(rawText = '') {
-  const text = String(rawText || '').slice(0, 50000);
-  const lower = text.toLowerCase();
-  const skills = KNOWN_SKILLS.filter(skill => {
+export function extractSkillsFromText(rawText = '') {
+  const lower = String(rawText || '').toLowerCase();
+  return KNOWN_SKILLS.filter(skill => {
     const escaped = skill.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     return new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, 'i').test(lower);
   });
+}
+
+export function extractResumeProfile(rawText = '') {
+  const text = String(rawText || '').slice(0, 50000);
+  const skills = extractSkillsFromText(text);
   const emailMatch = text.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
   const phoneMatch = text.match(/(?:\+?\d{1,3}[\s-]?)?(?:\(?\d{3,5}\)?[\s-]?)?\d{3,5}[\s-]?\d{4,5}/);
   const expMatch = text.match(/(\d+)\s*\+?\s*years?/i);

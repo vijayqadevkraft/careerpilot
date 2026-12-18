@@ -137,6 +137,8 @@ tools/autofill/code.json
 .vercel
 .env*
 
-# Private uploaded resumes
+# Private uploaded resumes & local dev store
 data/resumes/
+data/store/
+tools/autofill/state.json
 
