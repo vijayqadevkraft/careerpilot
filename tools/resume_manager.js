@@ -19,11 +19,13 @@ const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB OWASP limit
 const ALLOWED_EXTENSIONS = new Set(['.pdf', '.docx', '.txt', '.md']);
 
 const KNOWN_SKILLS = [
-  'playwright', 'selenium', 'cypress', 'appium', 'postman', 'rest api', 'graphql',
-  'manual testing', 'functional testing', 'regression', 'stlc', 'uat', 'jira',
+  'playwright', 'selenium', 'cypress', 'appium', 'webdriverio', 'postman', 'rest api', 'rest assured',
+  'graphql', 'soapui', 'swagger', 'api testing', 'mobile testing', 'manual testing', 'functional testing',
+  'regression', 'stlc', 'uat', 'jira', 'testng', 'junit', 'pytest', 'cucumber', 'bdd', 'robot framework',
+  'jmeter', 'k6', 'gatling', 'maven', 'gradle', 'allure', 'browserstack', 'git', 'github', 'bitbucket',
   'typescript', 'javascript', 'python', 'java', 'go', 'c#', 'sql', 'nosql',
   'docker', 'kubernetes', 'k8s', 'terraform', 'ansible', 'helm', 'linux',
-  'aws', 'azure', 'gcp', 'ci/cd', 'github actions', 'jenkins', 'gitlab',
+  'aws', 'azure', 'gcp', 'ci/cd', 'github actions', 'jenkins', 'gitlab', 'azure devops',
   'prometheus', 'grafana', 'argocd', 'react', 'node.js', 'spark', 'airflow'
 ];
 

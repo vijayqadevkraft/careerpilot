@@ -530,11 +530,20 @@ export async function handleV2Routes(req, res, parsedUrl, parseJsonBody) {
         const existing = await getUserResumeById(userId, resumeId);
         if (!existing) return sendJson(res, 404, { success: false, error: 'Resume not found.' });
         const body = await parseJsonBody(req);
+        const nextExtractedText = body.extractedText !== undefined
+          ? String(body.extractedText).slice(0, 60000)
+          : existing.extractedText;
+        const parsedFromText = body.extractedText !== undefined ? extractResumeProfile(nextExtractedText) : null;
+        const hasExplicitSkills = Array.isArray(body.skills) && body.skills.length > 0;
         const updated = {
           ...existing,
           label: body.label !== undefined ? String(body.label).slice(0, 80) : existing.label,
-          extractedText: body.extractedText !== undefined ? String(body.extractedText).slice(0, 60000) : existing.extractedText,
-          skills: Array.isArray(body.skills) ? body.skills : existing.skills,
+          extractedText: nextExtractedText,
+          skills: hasExplicitSkills
+            ? body.skills
+            : (parsedFromText && parsedFromText.skills.length > 0 ? parsedFromText.skills : (Array.isArray(body.skills) ? body.skills : existing.skills)),
+          detectedTrack: parsedFromText ? parsedFromText.detectedTrack : existing.detectedTrack,
+          experienceYears: parsedFromText && parsedFromText.experienceYears !== null ? parsedFromText.experienceYears : existing.experienceYears,
           isMaster: body.isMaster !== undefined ? Boolean(body.isMaster) : existing.isMaster,
           updatedAt: new Date().toISOString()
         };
