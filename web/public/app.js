@@ -952,7 +952,7 @@ async function renderMyResume() {
       if (!file) return toast('Select a file first.', 'error');
       try {
         const contentBase64 = await readFileAsBase64(file);
-        await api('/api/v2/resumes/upload', {
+        const upRes = await api('/api/v2/resumes/upload', {
           method: 'POST',
           body: JSON.stringify({
             fileName: file.name,
@@ -961,7 +961,11 @@ async function renderMyResume() {
             contentBase64
           })
         });
-        toast('Resume uploaded!', 'success');
+        if (!upRes.resume?.extractedText) {
+          toast("Uploaded, but no selectable text was found (scanned/image PDF). Click 'Edit Extracted Info' to paste your resume text.", 'error');
+        } else {
+          toast('Resume uploaded!', 'success');
+        }
         renderMyResume();
       } catch (err) {
         toast(err.message, 'error');
@@ -987,7 +991,7 @@ async function renderMyResume() {
           `Edit Extracted Resume — ${res.label}`,
           `<div class="form-group"><label>Version Label</label><input id="er-label" value="${esc(res.label || '')}"></div>
            <div class="form-group"><label>Extracted Skills (comma-separated)</label><input id="er-skills" value="${esc((res.skills || []).join(', '))}"></div>
-           <div class="form-group"><label>Extracted Text</label><textarea id="er-text" rows="10">${esc(res.extractedText || '')}</textarea></div>`,
+           <div class="form-group"><label>Extracted Text</label><textarea id="er-text" rows="10" placeholder="Paste your resume text here if the uploaded PDF was scanned or image-based...">${esc(res.extractedText || '')}</textarea></div>`,
           `<button type="button" class="btn btn-outline" id="er-cancel">Cancel</button><button type="button" class="btn btn-primary" id="er-save">Save Changes</button>`
         );
         document.getElementById('er-cancel').onclick = closeModal;

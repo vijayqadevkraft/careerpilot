@@ -178,3 +178,18 @@ test('POST /api/ai/screening-answers answers verified questions and flags unknow
   assert.match(data.answers[1].answer, /playwright/i);
   assert.equal(data.answers[2].needsReview, true);
 });
+
+test('Image-only PDF with C2PA/XMP binary streams returns empty text instead of binary garbage', async () => {
+  const imagePdf = `%PDF-1.4\n1 0 obj\n<< /Type /XObject /Subtype /Image /Filter /DCTDecode /Length 48 >>\nstream\njumdcbor\x00\x01c2pa.hash.data(xmp:iid:claim_generator)\nendstream\nendobj\n%%EOF`;
+  const res = await fetch(`${baseUrl}/api/resumes/upload`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      filename: 'scanned_sdet.pdf',
+      contentBase64: Buffer.from(imagePdf, 'latin1').toString('base64')
+    })
+  });
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.resume.rawText, '');
+});

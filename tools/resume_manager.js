@@ -137,13 +137,28 @@ export function extractTextFromDocxBuffer(buffer) {
 
 /**
  * Extract readable text from a PDF buffer (supports FlateDecode compressed and uncompressed streams).
+ * Skips image, font, and metadata/XMP/C2PA streams so binary data never leaks into extracted text.
  */
 export function extractTextFromPdfBuffer(buffer) {
   if (!buffer || buffer.length === 0) return '';
   const raw = buffer.toString('latin1');
   const textParts = [];
 
+  const isReadableText = (str) => {
+    if (!str || !/[a-zA-Z0-9@.+_-]/.test(str)) return false;
+    if (/c2pa\.|jumb[df]|xmp:iid|claim_generator/i.test(str)) return false;
+    let printable = 0;
+    for (let i = 0; i < str.length; i++) {
+      const code = str.charCodeAt(i);
+      if ((code >= 0x20 && code <= 0x7e) || code === 0x09 || code === 0x0a || code === 0x0d) {
+        printable++;
+      }
+    }
+    return printable / str.length >= 0.85;
+  };
+
   const extractPdfOperators = (streamStr) => {
+    if (!streamStr || !/\b(?:BT|Tj|TJ|Tf|Td|TD|Tm)\b/.test(streamStr)) return;
     // Match parenthesized PDF string literals inside Tj / TJ / ' / " operators
     const matches = streamStr.match(/\((?:\\.|[^\\()])*\)/g);
     if (!matches) return;
@@ -156,11 +171,14 @@ export function extractTextFromPdfBuffer(buffer) {
         .replace(/\\\(/g, '(')
         .replace(/\\\)/g, ')')
         .replace(/\\\\/g, '\\');
-      if (/[a-zA-Z0-9@.+_-]/.test(inner)) {
+      if (isReadableText(inner)) {
         textParts.push(inner);
       }
     }
   };
+
+  const NON_TEXT_STREAM_RE =
+    /\/Subtype\s*\/(?:Image|XML|Type1C|CIDFontType0C)|\/(?:DCTDecode|JPXDecode|JBIG2Decode|CCITTFaxDecode)|\/Type\s*\/(?:Metadata|ObjStm|XRef)/i;
 
   // Find stream ... endstream blocks
   let pos = 0;
@@ -174,30 +192,28 @@ export function extractTextFromPdfBuffer(buffer) {
     const endIdx = raw.indexOf('endstream', start);
     if (endIdx === -1) break;
 
-    const dictHeader = raw.slice(Math.max(0, streamIdx - 200), streamIdx);
+    const dictHeader = raw.slice(Math.max(0, streamIdx - 300), streamIdx);
     const streamBuf = buffer.subarray(start, endIdx);
 
-    if (/\/FlateDecode/i.test(dictHeader)) {
-      try {
-        const inflated = zlib.inflateSync(streamBuf).toString('latin1');
-        extractPdfOperators(inflated);
-      } catch {
+    if (!NON_TEXT_STREAM_RE.test(dictHeader)) {
+      if (/\/FlateDecode/i.test(dictHeader)) {
         try {
-          const inflatedRaw = zlib.inflateRawSync(streamBuf).toString('latin1');
-          extractPdfOperators(inflatedRaw);
-        } catch {}
+          const inflated = zlib.inflateSync(streamBuf).toString('latin1');
+          extractPdfOperators(inflated);
+        } catch {
+          try {
+            const inflatedRaw = zlib.inflateRawSync(streamBuf).toString('latin1');
+            extractPdfOperators(inflatedRaw);
+          } catch {}
+        }
+      } else {
+        extractPdfOperators(streamBuf.toString('latin1'));
       }
-    } else {
-      extractPdfOperators(streamBuf.toString('latin1'));
     }
     pos = endIdx + 9;
   }
 
-  if (textParts.length > 0) {
-    return textParts.join(' ').replace(/\s+/g, ' ').trim();
-  }
-  // Fallback: extract printable ASCII runs if PDF had no standard text streams
-  return raw.replace(/[^\x20-\x7E\n]/g, ' ').replace(/\s+/g, ' ').trim();
+  return textParts.length > 0 ? textParts.join(' ').replace(/\s+/g, ' ').trim() : '';
 }
 
 export function extractResumeText(ext, buffer, textContent = '') {
